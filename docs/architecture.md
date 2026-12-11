@@ -638,5 +638,4 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | [`.github/workflows/contract-ci.yml`](../.github/workflows/contract-ci.yml) | 契约仓库 CI：契约校验、gofmt、go vet/test、链接检查 |
 | [`GLOSSARY.md`](../GLOSSARY.md) | 领域术语：Subject / Initiator / Approver / TransportHop / LocalGrant |
 | [`TODO.md`](../TODO.md) | 后续版本能力、待确认设计与工程化事项 |
-| [`docs/development-plan.md`](development-plan.md) | 多会话开发拆分、启动时机与可复制提示词 |
 | [`specs/README.md`](../specs/README.md) | 项目总 spec 与 S1–S5 修复会话 spec 索引 |

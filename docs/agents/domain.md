@@ -17,8 +17,7 @@ This is a **single-context** repository. There is no `GLOSSARY-MAP.md` and no pe
 ├── docs/
 │   ├── adr/
 │   ├── architecture.md
-│   ├── data-dictionary.md
-│   └── development-plan.md
+│   └── data-dictionary.md
 ├── specs/
 └── .scratch/
 ```

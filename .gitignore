@@ -15,3 +15,6 @@ __pycache__/
 # Local execution prompts (not for the public repo)
 docs/*-prompts.md
 docs/prompts/
+
+# Local execution plan/prompts (not for the public repo)
+docs/development-plan.md
