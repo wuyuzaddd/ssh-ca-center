@@ -49,6 +49,7 @@
 - [ ] Linux GUI 的最终框架（Avalonia/GTK/Wails）与 daemon 本地协议。
 - [ ] Android SSH 库选型与 OpenSSH 证书支持验证。
 - [ ] 设备注册/撤销后的审批路由与缓存证书清理。
+- [ ] **设备管理审计事件契约**：`AuditEvent.EventType` 目前只有证书申请/审批/签发/吊销事件，没有 `DEVICE_ENROLLED` / `DEVICE_REVOKED` / `APPROVAL_CAPABILITY_REVOKED`。S2 暂存于 CA 内部 `device_events` 表，并在撤销时逐序列号写 `CERTIFICATE_REVOKED`。S7 前需决定是扩展 `AuditEvent`（同步 Schema/OpenAPI/Go/C#/Kotlin/样例/文档并升契约版本）还是由独立管理审计流承载。
 - [ ] 审计事件哈希链、离线验签与 WORM 验真工具。
 
 ## 工程化事项

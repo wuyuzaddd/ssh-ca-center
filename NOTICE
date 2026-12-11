@@ -1,0 +1,20 @@
+ssh-ca-center
+Copyright 2026 the ssh-ca-center contributors
+
+This repository contains original architecture documents, API contracts, JSON
+Schemas, specification files, issue tickets, and Go contract type definitions.
+
+It references the following upstream projects, whose code remains in their
+respective repositories and is not vendored here:
+
+- bwssh (https://github.com/luoxiaoxin123/bwssh), Apache License 2.0.
+  Reference for Windows/macOS SSH agent, approvals, Windows Hello and local
+  audit behavior.
+
+- ssh-cert-authority (https://github.com/cloudtools/ssh-cert-authority),
+  BSD 3-Clause. Reference for the CA service, signer boundary and OpenSSH
+  certificate encoding.
+
+If code from those projects is later copied into this repository, its copyright
+notice and license terms must be retained alongside the Apache-2.0 terms of this
+repository.

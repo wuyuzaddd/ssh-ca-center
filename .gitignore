@@ -8,3 +8,6 @@ __pycache__/
 
 # Go
 /models/go/bin/
+
+# Local issue drafts (GitHub Issues is the tracker)
+.scratch/
