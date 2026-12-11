@@ -18,3 +18,4 @@ docs/prompts/
 
 # Local execution plan/prompts (not for the public repo)
 docs/development-plan.md
+docs/*-common.md
