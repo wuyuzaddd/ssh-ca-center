@@ -17,7 +17,7 @@
 - CA 仓库：`/workspace/ssh-cert-authority`，checkpoint 分支 `wip/s1-s5-review`，commit `e1be6c5`。
 - 客户端仓库尚未开发；本阶段不要碰。
 - 14 个 GitHub issues 已发布，全部 `ready-for-agent`，native `blocked_by` 已写入。当前 frontier：#1、#2。
-- Git identity：`wuyuzaddd <125140965+wuyuzaddd@users.noreply.github.com>`。
+- Git identity：使用本地 `.git/config` 中配置的身份；不要把身份/邮箱写进公开文档。
 
 | 会话 | Issue | 分支建议 |
 |---|---|---|
@@ -69,7 +69,7 @@
 
 ### 3.1 Git 提交规则（详见 `AGENTS.md`）
 
-- 身份固定为 `wuyuzaddd <125140965+wuyuzaddd@users.noreply.github.com>`。
+- 身份使用本地 `.git/config` 中配置的 GitHub 身份；不要把身份/邮箱写进公开文档。
 - 一个 issue 一个分支：CA 工作从 `wip/s1-s5-review` 建 `fix/tNN-...`；契约工作从 `main` 建 `fix/tNN-...`。
 - 不直接提交 `main`；不 force-push `main` 或已发布 tag；历史重写需用户明确同意。
 - commit message 以 ticket 开头，例如 `T03: gate approval capability through policy`；body 写 issue 编号和测试命令。
