@@ -11,3 +11,16 @@ Default canonical labels: `needs-triage`, `needs-info`, `ready-for-agent`, `read
 ### Domain docs
 
 Single-context: `GLOSSARY.md` at the root and `docs/adr/` for decisions. See `docs/agents/domain.md`.
+
+### Git rules
+
+- **Identity**: use `wuyuzaddd <125140965+wuyuzaddd@users.noreply.github.com>`. Never commit as `SSH CA Contract Bot` or `OpenCode`.
+- **One issue, one branch**: branch from the current checkpoint (`wip/s1-s5-review` for CA work, `main` for contract work). Use `fix/tNN-slug`. Do not commit fix work to `wip/s1-s5-review` or directly to `main`.
+- **Commit message**: start with the ticket id, e.g. `T03: gate approval capability through policy`. The body must include the issue reference and the test commands run.
+- **Before commit**: worktree clean at start; run `go test ./...` and `go vet ./...` (contract changes also run `python3 scripts/validate_contract.py`). Commit only green code.
+- **Do not push `main` directly**: push the feature branch and open a PR. Do not force-push `main` or published tags; history rewrites require explicit user approval.
+- **Issue workflow**: comment “开始” with branch name; comment test evidence and handoff on completion. Close the issue only after the PR is merged and Acceptance criteria are verified.
+- **Contract changes**: only T01 may change OpenAPI/JSON Schema/Go types. Bump the contract version/tag and update samples, docs and downstream sync notes in the same change.
+- **Never commit**: secrets, private keys, `.scratch/`, generated binaries, local DB dumps, `__pycache__`, or `.env` files.
+- **Scope**: one ticket per session; unrelated discoveries go to `TODO.md` or a new issue, not into the current commit.
+- **Remote**: `origin` is `wuyuzaddd/ssh-ca-center` for this repo; CA/client code lives in their own repos and must not be mixed into the contract repo.
