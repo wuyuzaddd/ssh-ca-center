@@ -222,6 +222,44 @@ type Attestation struct {
 	PayloadSHA256 string            `json:"payload_sha256"`
 }
 
+// IPResolution records how declared and observed IP values were reconciled.
+type IPResolution string
+
+const (
+	IPResolutionMatch                          IPResolution = "MATCH"
+	IPResolutionObservedPublicOverPrivate      IPResolution = "OBSERVED_PUBLIC_OVER_PRIVATE"
+	IPResolutionDeclaredPublicOverObservedPriv IPResolution = "DECLARED_PUBLIC_OVER_OBSERVED_PRIVATE"
+	IPResolutionVPNEGressResolved              IPResolution = "VPN_EGRESS_RESOLVED"
+	IPResolutionAmbiguous                      IPResolution = "AMBIGUOUS"
+	IPResolutionDeclaredOnly                   IPResolution = "DECLARED_ONLY"
+)
+
+// IPClass is the private/public/VPN classification used during IP calibration.
+type IPClass string
+
+const (
+	IPClassPrivate IPClass = "PRIVATE"
+	IPClassPublic  IPClass = "PUBLIC"
+	IPClassVPN     IPClass = "VPN"
+	IPClassUnknown IPClass = "UNKNOWN"
+)
+
+// LocalGrant is a client-local remembered authorization. It never changes the
+// certificate TTL and never bypasses CA availability. The signature covers the
+// canonical payload documented in schemas/local-grant.schema.json.
+type LocalGrant struct {
+	GrantID                    UUID      `json:"grant_id"`
+	DeviceUUID                 UUID      `json:"device_uuid"`
+	ProcessIdentity            string    `json:"process_identity"`
+	TargetUUID                 UUID      `json:"target_uuid"`
+	Principal                  string    `json:"principal"`
+	PublicKeyFingerprintSHA256 string    `json:"public_key_fingerprint_sha256"`
+	IssuedAt                   time.Time `json:"issued_at"`
+	ExpiresAt                  time.Time `json:"expires_at"`
+	Signature                  string    `json:"signature"`
+	SignatureKeyID             string    `json:"signature_key_id,omitempty"`
+}
+
 // RiskAssessment is attached to pending approvals.
 type RiskAssessment struct {
 	Level RiskLevel  `json:"level"`
@@ -298,10 +336,16 @@ type AuditEvent struct {
 	TransportHopIP        string `json:"TransportHop_IP,omitempty"`
 	TransportHopSessionID string `json:"TransportHop_Session_ID,omitempty"`
 
-	ObservedSourceIP   string             `json:"Observed_Source_IP,omitempty"`
-	Principals         []string           `json:"Principals"`
-	TTLSeconds         int                `json:"TTL_Seconds"`
-	CertificatePurpose CertificatePurpose `json:"Certificate_Purpose,omitempty"`
+	ObservedSourceIP       string             `json:"Observed_Source_IP,omitempty"`
+	DeclaredInitiatorIP    string             `json:"Declared_Initiator_IP,omitempty"`
+	DeclaredTransportHopIP string             `json:"Declared_TransportHop_IP,omitempty"`
+	EffectivePublicIP      string             `json:"Effective_Public_IP,omitempty"`
+	IPResolution           IPResolution       `json:"IP_Resolution,omitempty"`
+	DeclaredIPClass        IPClass            `json:"Declared_IP_Class,omitempty"`
+	ObservedIPClass        IPClass            `json:"Observed_IP_Class,omitempty"`
+	Principals             []string           `json:"Principals"`
+	TTLSeconds             int                `json:"TTL_Seconds"`
+	CertificatePurpose     CertificatePurpose `json:"Certificate_Purpose,omitempty"`
 
 	PublicKeyAlgorithm         PublicKeyAlgorithm `json:"PublicKey_Algorithm,omitempty"`
 	PublicKeyFingerprintSHA256 string             `json:"PublicKey_Fingerprint_SHA256,omitempty"`
@@ -345,6 +389,7 @@ type CertificateRequest struct {
 	Audit                      AuditContext        `json:"audit"`
 	CertificateOptions         *CertificateOptions `json:"certificate_options,omitempty"`
 	Attestation                *Attestation        `json:"attestation,omitempty"`
+	LocalGrant                 *LocalGrant         `json:"local_grant,omitempty"`
 	Client                     *ClientInfo         `json:"client,omitempty"`
 }
 

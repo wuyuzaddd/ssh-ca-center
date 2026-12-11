@@ -6,11 +6,11 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.0.0` |
-| OpenAPI `info.version` | `1.0.0` |
+| 契约 tag | `contract-v1.1.0` |
+| OpenAPI `info.version` | `1.1.0` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
-| 冻结日期 | 2026-12-09 |
+| 冻结日期 | 2026-12-11 |
 | 路径版本 | `/v1` |
 
 冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag。
@@ -108,14 +108,20 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.0.0` tag。
+1. 从本契约仓库检出 `contract-v1.1.0` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. 已知边界
+## 6. v1.1.0 变更摘要
+
+- 新增可选 `local_grant` 对象：绑定设备、进程、Target、Principal、公钥指纹、有效期和设备签名。
+- 新增审计 IP 校准字段：`Declared_Initiator_IP`、`Declared_TransportHop_IP`、`Observed_Source_IP`、`Effective_Public_IP`、`IP_Resolution`、`IP_Classes`。
+- 标准证书 TTL 明确为默认 300s、最大 3600s（以 Schema 为准）。
+
+## 7. 已知边界
 
 - 本仓库不实现 CA 服务或任何客户端；只提供契约、文档、样例和 Go 模型。
 - 冻结前已移除旧 `Forwarder` 命名：`Attestation.signer` 使用 `TRANSPORT_HOP_AGENT`，契约中不得再出现 `FORWARDER_AGENT`。

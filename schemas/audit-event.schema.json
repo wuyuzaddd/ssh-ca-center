@@ -77,6 +77,21 @@
       "description": "Transport source IP observed by the CA / trusted reverse proxy. Used to reconcile Initiator_IP (DIRECT) or TransportHop_IP (VIA_TRANSPORT_HOP).",
       "$ref": "./common.schema.json#/$defs/IpAddress"
     },
+    "Declared_Initiator_IP": {
+      "description": "Client-declared initiator IP, preserved for audit; never overwritten by the observed value.",
+      "$ref": "./common.schema.json#/$defs/IpAddress"
+    },
+    "Declared_TransportHop_IP": {
+      "description": "Client-declared TransportHop IP, preserved for audit; only applicable to VIA_TRANSPORT_HOP.",
+      "$ref": "./common.schema.json#/$defs/IpAddress"
+    },
+    "Effective_Public_IP": {
+      "description": "Public IP selected after private/public/VPN reconciliation per data dictionary §3.5.",
+      "$ref": "./common.schema.json#/$defs/IpAddress"
+    },
+    "IP_Resolution": { "$ref": "./common.schema.json#/$defs/IPResolution" },
+    "Declared_IP_Class": { "$ref": "./common.schema.json#/$defs/IPClass" },
+    "Observed_IP_Class": { "$ref": "./common.schema.json#/$defs/IPClass" },
     "Principals": {
       "type": "array",
       "items": { "$ref": "./common.schema.json#/$defs/Principal" },

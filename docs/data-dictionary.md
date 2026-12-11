@@ -67,6 +67,31 @@ CA 可将选项进一步收紧；最终生效值以签发响应 `extensions` 为
 | `nonce` | string(base64) | 是 | 8–256 | 防重放随机数 |
 | `payload_sha256` | string(hex) | 是 | 64 位小写十六进制 | 规范化 JSON 载荷哈希 |
 
+### 2.3 `LocalGrant`
+
+`CertificateRequest.local_grant` 是客户端本地的免审批授权，不是服务端长期授权。它不改变证书 TTL，也不允许离线签发。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `grant_id` | `Uuid` | 是 | 本地授权 ID |
+| `device_uuid` | `Uuid` | 是 | 授权所属设备，必须与认证设备一致 |
+| `process_identity` | string | 是 | 稳定的进程实例标识，1–256 字符 |
+| `target_uuid` | `Uuid` | 是 | 必须与请求的 `Target_UUID` 一致 |
+| `principal` | `Principal` | 是 | 必须与请求的 Principal 一致 |
+| `public_key_fingerprint_sha256` | fingerprint | 是 | 必须与请求公钥指纹一致 |
+| `issued_at` | timestamp | 是 | 签发时间 |
+| `expires_at` | timestamp | 是 | 过期时间，必须晚于 `issued_at` |
+| `signature` | string(base64) | 是 | 设备密钥对 canonical payload 的签名 |
+| `signature_key_id` | string | 否 | 签名密钥标识 |
+
+Canonical payload（UTF-8）：
+
+```text
+grant_id|device_uuid|process_identity|target_uuid|principal|public_key_fingerprint_sha256|issued_at|expires_at
+```
+
+服务端必须校验：签名、设备、进程、Target、Principal、公钥指纹、有效期；任何不匹配都拒绝并审计。
+
 ---
 
 ## 3. 审计上下文 `AuditContext`
@@ -144,7 +169,7 @@ CA 可将选项进一步收紧；最终生效值以签发响应 `extensions` 为
 - 时长：1–1440 分钟可配置，默认 15 分钟；不得跨重启持久化。
 - 锁屏、空闲锁定、退出、手动撤销即清除。
 - “自动签发模式”是 `LocalGrant` 的预设，不改变 CA 策略，也不允许离线签发。
-- 客户端必须产生 `LOCAL_GRANT` / `AUTO_SIGN` 审计；当前 v1.0.0 契约尚未定义 `grant_id` 与进程身份的专用 CA 字段，S10 前需补齐契约（见 `TODO.md`）。证书 TTL 仍由策略裁剪。
+- 客户端必须产生 `LOCAL_GRANT` / `AUTO_SIGN` 审计，并使用 v1.1.0 的 `local_grant` 契约（含 `grant_id`、进程身份和签名）；证书 TTL 仍由策略裁剪。
 
 ### 3.3 BreakGlass 缓存证书
 
@@ -178,6 +203,12 @@ CA 可将选项进一步收紧；最终生效值以签发响应 `extensions` 为
 | `EventTime` | timestamp | 是 | 业务发生时间 |
 | `RecordedAt` | timestamp | 是 | 服务端落盘时间 |
 | `Observed_Source_IP` | `IpAddress` | 否 | CA/可信反代观测到的源 IP |
+| `Declared_Initiator_IP` | `IpAddress` | 否 | 客户端声明的 Initiator IP，保留原值 |
+| `Declared_TransportHop_IP` | `IpAddress` | 否 | 客户端声明的 TransportHop IP，保留原值 |
+| `Effective_Public_IP` | `IpAddress` | 否 | 按 §3.5 校准后的公网 IP |
+| `IP_Resolution` | enum | 否 | `MATCH` / `OBSERVED_PUBLIC_OVER_PRIVATE` / `DECLARED_PUBLIC_OVER_OBSERVED_PRIVATE` / `VPN_EGRESS_RESOLVED` / `AMBIGUOUS` / `DECLARED_ONLY` |
+| `Declared_IP_Class` | enum | 否 | `PRIVATE` / `PUBLIC` / `VPN` / `UNKNOWN` |
+| `Observed_IP_Class` | enum | 否 | `PRIVATE` / `PUBLIC` / `VPN` / `UNKNOWN` |
 | `Principals` | array<`Principal`> | 是 | 1–16 |
 | `TTL_Seconds` | integer | 是 | **策略裁剪后**的有效 TTL（STANDARD 60–3600；BREAK_GLASS_CACHE 300–604800） |
 | `Certificate_Purpose` | enum | 否 | `STANDARD` / `BREAK_GLASS_CACHE`；缺省按 `STANDARD` |

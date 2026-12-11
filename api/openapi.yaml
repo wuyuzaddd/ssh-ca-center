@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SSH Short-Lived Certificate & Audit API
-  version: 1.0.0
+  version: 1.1.0
   summary: 企业级 SSH 短时效证书签发、审批、审计与 CA 公钥收敛接口
   description: |
     本契约覆盖四组核心接口：

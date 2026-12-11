@@ -36,10 +36,20 @@ CASES = [
     ("pending-approval.schema.json", "pending-approval.list.json"),
     ("device-enrollment.schema.json", "device-enrollment.json"),
     ("audit-batch.schema.json", "audit-batch.json"),
+    ("local-grant.schema.json", "local-grant.json"),
+    ("certificate-request.schema.json", "certificate-request.local-grant.json"),
 ]
 
 INVALID_CASES = [
     ("certificate-request.schema.json", "invalid/certificate-request.uuid-principal.json"),
+    ("local-grant.schema.json", "invalid/local-grant.missing-target.json"),
+]
+
+# These examples are structurally valid JSON Schema instances but must be
+# rejected by CA semantic checks (expiry ordering, target/principal binding).
+SEMANTIC_CASES = [
+    ("local-grant.schema.json", "invalid/local-grant.expired.json", "expires_at must be after issued_at"),
+    ("certificate-request.schema.json", "invalid/certificate-request.local-grant-wrong-target.json", "local_grant.target_uuid must match audit.Target_UUID"),
 ]
 
 
@@ -92,7 +102,16 @@ def main() -> int:
         else:
             print(f"PASS  {example_name} rejected as expected")
 
+    for schema_name, example_name, reason in SEMANTIC_CASES:
+        validator = make_validator(SCHEMAS / schema_name, registry)
+        errors = list(validator.iter_errors(load(EXAMPLES / example_name)))
+        if errors:
+            failures.append(f"{example_name} must be schema-valid for semantic rejection test, but failed schema validation")
+        else:
+            print(f"SEMANTIC  {example_name} (expected server rejection: {reason})")
+
     covered_examples = {example_name for _, example_name in CASES + INVALID_CASES}
+    covered_examples |= {example_name for _, example_name, _ in SEMANTIC_CASES}
     all_examples = {
         str(path.relative_to(EXAMPLES))
         for path in EXAMPLES.rglob("*.json")
