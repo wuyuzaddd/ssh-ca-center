@@ -1,237 +1,230 @@
-# 代码评审修复会话
+# S1–S5 修复任务提示词
 
-本文针对 S2/S3/S4/S5 评审发现的问题，给出可复制的修复提示词。
+本文是当前修复阶段的执行提示词。这里的 **S1–S5** 指 `specs/001-s1-fix.md` … `specs/005-s5-fix.md` 对应的修复会话，不是最初的 S1–S5 开发会话。
 
-## 问题归属
+> 当前 issue tracker：GitHub Issues in `wuyuzaddd/ssh-ca-center`。
+> 本地 `.scratch/` 只是已发布 issue 的草稿，已加入 `.gitignore`；执行时以 GitHub issue 为准。
 
-| 问题 | 责任会话 | 性质 |
+## 1. 项目基本状态
+
+- 契约仓库：`/workspace/sshCA-center`，GitHub `wuyuzaddd/ssh-ca-center`，`main`，tag `contract-v1.0.0`。
+- CA 仓库：`/workspace/ssh-cert-authority`，分支 `s1-ca-v1-foundation`，**S1–S5 代码仍全部未提交/未跟踪**。
+- 客户端仓库：`/workspace/bwssh`、`/workspace/ssh-ca-linux`、`/workspace/ssh-ca-android` **尚未创建/开发**。
+- 契约状态：OpenAPI + Schema + Go 模型可用，`validate_contract.py` 全绿；T01 会把契约升到 `v1.1.0` 以加入 LocalGrant。
+- CA 代码状态：S1–S5 已有实现，`go test ./...` 和 `go vet ./...` 通过；但 S2–S4 复审仍有 18 项 smell + 5 项 spec 问题，S5 还有关键安全缺口。按“代码有问题算未完成”，**S1–S5 均未验收**。
+- 测试缺口：Postgres 集成测试默认跳过，覆盖率 0%；没有真实 KMS 集成测试；没有客户端 E2E。
+- Issue 状态：14 个 issue 已发布，全部 `ready-for-agent`，native `blocked_by` 已写入。当前 frontier 是 **#1 T01** 和 **#2 T02**。
+- Git identity 已设置为 `wuyuzaddd <125140965+wuyuzaddd@users.noreply.github.com>`；不要改回 bot。
+- Agent 配置：`AGENTS.md`、`docs/agents/*`、`GLOSSARY.md`、`specs/*` 已存在；单 context。
+
+## 2. Issue 映射
+
+| 会话 | GitHub issues | 说明 |
 |---|---|---|
-| `approval_capable` 可由客户端 body 自封；`client_type` 未绑定 enrollment token/MDM 记录 | **S2** | 任务提示词缺少“token 是权威来源”的显式约束；实现也违反了验收项 |
-| `Subject_UUID` 可由客户端伪造，未与认证主体绑定 | **S2 + S5** | S2 未把 Subject 绑定到 token；S5 未校验请求 Subject 与认证主体 |
-| 审批审计使用 body 中的 `Approver.Account`，丢弃认证主体 | **S5** | 实现错误 |
-| Windows Hello 断言、LocalGrant 断言未读取/校验 | **S5** | 任务提示词列出了要求，但未定义断言字段与验收 |
-| `required_approvals=0` 无条件签发；15s fallback 无条件开放；第二审批人可跨 Subject | **S5** | 实现与 spec 偏差 |
-| 单设备模式未进入 YAML 策略、`SingleDeviceMode` 未接线 | **S3 + S5** | 任务提示词只有名词，没有字段与验收 |
-| IdP/CMDB AttributeProvider 未接线、OPA 不可配置 | **S3** | 验收缺少“生产 wiring”检查 |
-| 410 Gone 不可达、IP 未按服务端观测值校准、无 OpenAPI 契约测试 | **S5** | 验收项未逐条落实 |
-| policy 重复 domain 校验、TTL 返回值、Config env 重复 | **S3 / S1** | 规范问题 |
-| `api/certificates.go` 1054 行、重复 error mapper、server 路由过滤 | **S5** | 规范问题 |
-| PKCS#11 预留、`boolDefault` 重复、certificate option 双校验 | **S4** | 规范问题 |
-| `ValidateSubjectBinding` 冗余分支、fingerprint 比较重复、`s.idempotent` Middle Man | **S2 / S1** | 规范问题 |
+| **S1** | #2 T02 | 共享脚手架 prefactor |
+| **S2** | #3 T03 → #4 T04 → #5 T05 | 设备能力/token/撤销链 |
+| **S3** | #6 T06 → #7 T07 | 单设备/零审批 + 策略接线 |
+| **S4** | #8 T08 | Signer 边界硬化 |
+| **S5** | #1 T01, #9–#14 | 契约前置 + S5 六个安全/契约 ticket；**不要在一个会话里全做** |
 
-**结论：不是单个会话的问题。最严重的是 S2 的“能力绑定”与 S5 的“Subject/审批主体绑定”；S3 缺生产 wiring；S4 只需清理。**
+## 3. 全局注意事项
 
-## 修复会话启动顺序
+1. **先 checkpoint 当前 WIP**：CA 仓库的 S1–S5 全部未提交。开始任何修复前，先建分支并提交当前状态（例如 `wip/s1-s5-review`），否则一次误操作会丢失现有实现。
+2. **一个 issue 一个会话**，或一个会话只做一个 issue；S5 的 #9–#14 必须逐个做，不要试图一次改完。
+3. **只做 issue 的 Acceptance criteria**；范围外发现的问题写进 `TODO.md` 或新 issue，不要顺手修。
+4. **不得隐藏契约字段**。需要新字段时，先做 #1 T01，更新 OpenAPI/Schema/Go/样例/文档，升契约 tag，再让下游消费。
+5. **安全不变量**：
+   - 设备 UUID 不进入证书 Principal/KeyID/Comment；
+   - 只有 GUI 且 `approval_capable=true` 可审批；
+   - 离线不得签发普通证书；
+   - 不信任 body 的 Subject/Initiator/Approver/IP；
+   - 不允许 `required_approvals=0` 在没有 LocalGrant + `auto_sign_allowed` 时签发。
+6. **测试证据**：`go test ./...`、`go vet ./...`；契约变更跑 `python3 /workspace/sshCA-center/scripts/validate_contract.py`；Postgres 集成测试要显式设置 `SSHCA_TEST_DATABASE_URL`，跳过不算通过。
+7. **GitHub 操作**：开工前在 issue 下 comment“开始”，完成后 comment 测试证据和 handoff；只有 Acceptance 全部通过才 close。不要改 issue 的依赖边。
+8. **停止条件**：前置 issue 未完成、需要新的安全策略、需要契约变更但 ticket 未授权、缺少 Postgres/KMS 环境、实现与 spec 冲突时，停止并回报，不要猜。
 
-```text
-S2-FIX ─┐
-S3-FIX ─┼─> S5-FIX（S5 依赖 S2/S3 的接口与策略字段）
-S4-FIX ─┘
-S1-FIX（可并行，处理共享规范问题）
-```
-
-- S2-FIX：现在可开始。
-- S3-FIX：现在可开始，与 S2 并行。
-- S4-FIX：现在可开始，与 S2/S3 并行。
-- S5-FIX：等 S2/S3/S4 合并后开始。
-- S1-FIX：可并行，但不要与 S5 同时改 `api/server.go` 的同一区域。
-
----
-
-## S2-FIX 提示词
+## 4. S1 提示词 — 共享脚手架
 
 ```text
-【S2-FIX：设备能力与 Subject 绑定安全修复】
+【S1-FIX：CA 共享脚手架 prefactor】
 
 工作目录：/workspace/ssh-cert-authority
-基线：HEAD 59dae40；S2 改动未提交。先读 CA-SERVICE.md、internal/domain/device*.go、internal/api/devices.go、internal/deviceca/、internal/devicetoken/、migrations/0002_s2_devices.sql。
+GitHub issue：#2 T02
+Spec：specs/001-s1-fix.md
 
-目标：
-修复 S2 评审中的安全缺陷，不扩展新功能。
+项目状态：
+- S1–S5 代码全部未提交；先创建 checkpoint 分支并提交当前 WIP。
+- S1 基础状态机、DB、幂等已有；本会话只清理共享脚手架，不改变业务语义。
+- 当前测试 `go test ./...`、`go vet ./...` 通过；Postgres 集成默认跳过。
 
-必须修：
-1. client_type 与 approval_capable 的权威来源必须是一次性 enrollment token / MDM 预置记录，不能取 body。
-   - 如果 token 未携带允许的 client_type，拒绝注册；body 的 client_type 只能用于一致性校验。
-   - approval_capable 永远由服务端根据 token + client_type + 策略计算，忽略 body 值。
-2. Subject 绑定：
-   - token 的 subject_uuid/subject_account 是权威值；body 必须匹配，不匹配返回 DEVICE_MISMATCH。
-   - headless 设备不能注册成 GUI；LINUX_HEADLESS 的 approval_capable 必须为 false。
-3. 审计：设备注册/撤销事件使用 token/DB 中的 Subject，不使用 body 的自由文本。
-4. 修复 ValidateSubjectBinding 的冗余分支：HUMAN 禁止 OwnerSubjectUUID；SERVICE 必须存在且不能等于自身。
-5. 提取 fingerprint constant-time 比较 helper，供 device/approver token 共用。
-6. 为上述规则补测试：
-   - body 伪造 client_type/approval_capable 被忽略或拒绝；
-   - headless token + GUI body 被拒绝；
-   - Subject 不匹配被拒绝；
-   - 60/30 天撤权后审批接口 403。
+任务：
+1. 配置整数键表驱动，验证与解析共用一张表。
+2. route owner 自己注册路由，删除中央 server 的字符串前缀过滤。
+3. devices/certificates 共用 error→problem mapper。
+4. 幂等入口统一，删除 Middle Man。
+5. 删除未使用的 logger 构造参数。
+6. 补路由注册、错误映射、配置默认值测试。
+
+注意事项：
+- 不改设备/审批/证书业务行为。
+- 不改公开环境变量名。
+- 与 S5 的 api/server 改动可能冲突；完成后在 handoff 中标注。
+- 不用 .scratch；issue 在 GitHub。
 
 验收：
-- go test ./...、go vet ./... 全绿。
-- 不修改 OpenAPI 契约；若需要 token 字段，先更新 /workspace/sshCA-center 的契约并升级 tag。
-- 输出交接：改了哪些文件、测试结果、S5 需要注意的接口变化。
+- 现有 HTTP 行为/错误码/环境变量兼容。
+- `go test ./...`、`go vet ./...` 全绿。
+- issue 下 comment 改动与测试证据，close #2。
 ```
 
----
-
-## S3-FIX 提示词
+## 5. S2 提示词 — 设备能力、token、撤销
 
 ```text
-【S3-FIX：策略完整性与接线修复】
+【S2-FIX：设备能力、token 生命周期与撤销链】
 
 工作目录：/workspace/ssh-cert-authority
-基线：HEAD 59dae40；S3 改动未提交。先读 internal/policy/、internal/config、cmd/ca-service/main.go、docs/architecture.md §0、docs/data-dictionary.md §3。
+GitHub issues：#3 T03 → #4 T04 → #5 T05（按顺序）
+Spec：specs/002-s2-fix.md
+前置：#2 T02 已完成。
 
-目标：
-让策略层真正支撑 S5 的审批/自动签发/单设备/路由，并清理重复校验。
+项目状态：
+- client_type/Subject 的 enrollment token 权威来源已修复；本会话补 policy 限制、approver TTL 和撤销收口。
+- 当前 `IssueApproverToken` 仍使用 admin TTL；headless-as-GUI 测试已存在。
+- 设备撤销已有基础实现，但审批能力/证书队列/缓存清理需要完整验收。
 
-必须修：
-1. 删除 policy 层重复的 UUID/Principal/GUI 校验；复用 internal/domain 的验证函数与 ClientType.IsGUI。
-2. 新增/接通 YAML 策略字段：
-   - single_device_mode（bool）
-   - required_approvals（0/1/2）
-   - auto_sign_allowed（bool）
-   - approver_routing（default_self / designated / fallback_after_seconds）
-   - break_glass_allowed
-3. 策略输出必须包含：ALLOW/DENY、policy_id、reasons、ttl_cap、required_approvals、auto_sign_allowed、approver_device_uuid 解析结果、single_device_mode。
-4. IdP/CMDB AttributeProvider：
-   - 在 cmd/ca-service 中接线，不得再传 nil；
-   - cmdb_groups / idp_groups 规则必须可用；
-   - OPA 通过配置启用，超时/错误 fail-closed。
-5. ttlLimits 改为具名 struct，消除四返回值 positional API。
-6. 测试：
-   - cmdb_groups 命中；
-   - single_device_mode 只允许 1 人；
-   - auto_sign_allowed 与 LocalGrant 断言组合；
-   - OPA 超时 fail-closed；
-   - fallback_after_seconds 由策略控制，不是硬编码 15s。
+任务：
+1. #3：approval_capable = GUI client_type 且 PolicyProvider 允许；headless 永远 false；body 不能自封；策略拒绝写入审计；真实 TLS 测试。
+2. #4：approver token 用 approver TTL；device/approver token 共用 fingerprint helper；审计用存储 Subject；删 ValidateSubjectBinding 冗余分支。
+3. #5：撤销后 approval_capable=false、token/mTLS 失败、未过期证书进 KRL 队列、BreakGlass 缓存清除、审计受影响序列号；重复撤销幂等。
+
+注意事项：
+- 不改设备注册成功响应结构。
+- 不实现 TPM attestation、MDM token endpoint、device CA HSM（后续 issue）。
+- 不得让 body 的 client_type/approval_capable 授予能力。
+- 每个 issue 完成后再做下一个；不要一次性改完三个。
 
 验收：
-- go test ./...、go vet ./...。
-- 输出策略字段清单，供 S5 接线。
+- 每个 issue 的 Acceptance 全绿；`go test ./...`、`go vet ./...`。
+- 真实 TLS enrollment/revocation 测试通过。
+- 分别 comment/close #3、#4、#5。
 ```
 
----
-
-## S4-FIX 提示词
+## 6. S3 提示词 — 策略完整性
 
 ```text
-【S4-FIX：Signer 与证书校验规范清理】
+【S3-FIX：单设备、零审批与策略生产接线】
 
 工作目录：/workspace/ssh-cert-authority
-基线：HEAD 59dae40；S4 改动未提交。先读 internal/signer/、internal/policy/、internal/api/certificates.go。
+GitHub issues：#6 T06 → #7 T07
+Spec：specs/003-s3-fix.md
+前置：#3 T03 已完成。
 
-目标：
-消除 S4 的重复校验与推测性抽象，保持证书安全不变量。
+项目状态：
+- YAML/OPA/AttributeProvider 已接线，但单设备模式仍允许 required_approvals=0。
+- policy 仍重复 domain 的 Principal/UUID 校验；uniqueSorted 实际不排序；yaml.go 724 行。
+- 当前策略输出字段已被 S5 部分消费，但 fallback/single-device 语义不完整。
 
-必须修：
-1. effectiveOptions 与 validateCertificateOptions 只能有一个事实源：
-   - API 预校验调用 signer 的验证函数，或共享一个 options 包；
-   - 禁止两处分别实现 force-command/CIDR/break-glass 规则。
-2. 删除/收敛 Speculative Generality：
-   - PKCS#11 若未实现，不要暴露 config field/constructor；保留接口可以，但用 build tag 或 TODO 标注。
-3. 合并重复的 boolDefault helper，放到共享内部工具或 signer 包。
-4. 增加证书不变量测试：
-   - KeyID=sshca:<RequestID>；
-   - Principal 不含设备 UUID；
-   - 标准证书 TTL ≤15m，BreakGlass ≤7d；
-   - ValidAfter = now-30s；
-   - PKCS#11 未实现时不会误选。
-5. 不改变 OpenAPI 契约。
+任务：
+1. #6：single_device_mode 必须且只能 required_approvals=1；0/2 在加载时拒绝；0 审批只在 auto_sign_allowed=true 时进入；审计 SINGLE_DEVICE_EXCEPTION。
+2. #7：IdP/CMDB provider 非 nil、OPA 可配置 fail-closed；ttlLimits 具名 struct；uniqueSorted 改名或排序；复用 domain 校验；拆分 YAML schema/validation/evaluation。
+
+注意事项：
+- 不写客户 OPA 策略，不做动态 reload/multi-tenant。
+- 不实现 LocalGrant 验证（#11）。
+- 策略只能收紧，不能授予；OPA 不能把 DENY 改 ALLOW。
 
 验收：
-- go test ./...、go vet ./...。
-- 输出证书样本与 ssh-keygen -L 校验结果。
+- 策略向量覆盖单设备/0/1/2/auto-sign/fallback/OPA failure/CMDB groups。
+- 启动测试证明 AttributeProvider 非 nil。
+- comment/close #6、#7。
 ```
 
----
-
-## S5-FIX 提示词
+## 7. S4 提示词 — Signer 边界
 
 ```text
-【S5-FIX：证书/审批 API 安全与契约修复】
+【S4-FIX：Signer 边界硬化】
 
 工作目录：/workspace/ssh-cert-authority
-基线：HEAD 59dae40；S5 改动未提交。前置：S2-FIX、S3-FIX、S4-FIX 已合并。先读 internal/api/、internal/domain/、internal/audit/、CA-SERVICE.md，以及 /workspace/sshCA-center 的 OpenAPI/Schema/数据字典。
+GitHub issue：#8 T08
+Spec：specs/004-s4-fix.md
+前置：#2 T02 已完成。
 
-目标：
-修复 S5 评审中的安全与契约偏差，不新增未定义功能。
+项目状态：
+- OpenBao/GCP/local 与证书编码已实现；options 单一验证源、PKCS#11 不暴露、ssh-keygen 测试已有。
+- 剩余：GCP KMS 错误分类、signer 重复 domain 类型/正则。
 
-必须修：
-1. Subject/Initiator 绑定：
-   - 认证主体（mTLS/device token）是权威来源；
-   - 校验请求 Subject_UUID/Subject_Account 与认证主体绑定；
-   - headless 不能冒充他人 Subject；缺失绑定返回 DEVICE_MISMATCH/FORBIDDEN。
-2. 审批主体：
-   - 只有 GUI 且 approval_capable=true 的已注册设备可决策；
-   - actor.Account/DecidedBy 必须来自认证主体，不取 body.Approver.Account；
-   - 双人审批要求不同 Subject 且至少一人非发起人；第二审批人必须经过路由/eligibility 检查。
-3. Windows Hello 断言：
-   - 定义 canonical payload：request_id + revision + decision；
-   - 校验设备签名/断言；策略要求时缺失则拒绝；
-   - 不把 body 的 auth_method 当证据。
-4. LocalGrant / auto-sign：
-   - 接受并校验签名断言；写入 audit；
-   - required_approvals=0 只有在策略 auto_sign_allowed=true 且 LocalGrant 有效时才签发；
-   - 禁止无条件内联签发。
-5. 单设备模式：
-   - 从 S3 策略读取 SingleDeviceMode；required_approvals 强制为 1；
-   - 审计标记 SINGLE_DEVICE_EXCEPTION。
-6. 15s fallback：
-   - 由 S3 策略 approver_routing.fallback_after_seconds 控制；
-   - 策略禁止时不得向其他 GUI 开放。
-7. 410 Gone：
-   - 已过期且被清理的 request 返回 410；
-   - 未找到返回 404；不要再用 200 表示过期。
-8. IP 校准：
-   - 使用服务端观测源 IP（可信反代配置）写入审计；
-   - 不信任 body 的 Initiator_IP/TransportHop_IP 作为事实。
-9. 契约测试：
-   - 增加测试加载 /workspace/sshCA-center/api/openapi.yaml 与 schemas，校验请求/响应/错误码。
-10. 规范清理：
-   - 拆分 api/certificates.go（create/status/pending/decision/mapper/cursor/error）；
-   - 统一 devices/certificates 的 error→problem mapper；
-   - 删除 server.go 的 stub 过滤，改为 route owner 注册；
-   - 删除 NewServerWithHandler 未使用 logger；
-   - 删除 created 变量占位；
-   - 消除 s.idempotent Middle Man。
+任务：
+1. signer 复用 domain.CertificatePurpose、IsUUID、ValidatePrincipals；删重复常量/正则。
+2. GCP KMS 区分 KMS_POLICY_DENIED / SIGNING_TIMEOUT / INTERNAL_ERROR；错误用 %w。
+3. PKCS#11 不作为 backend 暴露；未知 backend fail closed。
+4. certificate options 预校验与签发共用规则。
+5. 证书不变量测试：KeyID、无 UUID Principal、TTL、ValidAfter、Ed25519/ECDSA、BreakGlass。
+
+注意事项：
+- 不实现 PKCS#11。
+- 不把真实云凭据放进 CI；集成测试 opt-in。
+- 不改 OpenAPI。
 
 验收：
-- go test ./...、go vet ./...。
-- 新增安全测试：伪造 Subject、伪造 approval_capable、缺失断言、跨 Subject 第二审批、无 LocalGrant 的 0 审批、策略禁止 fallback。
-- OpenAPI 契约测试全绿。
-- 输出改动清单与仍需后续处理的 TODO。
+- `go test ./...`、`go vet ./...`。
+- 证书样本经 `ssh-keygen -L` 验证。
+- comment/close #8。
 ```
 
----
+## 8. S5 提示词 — 审批/契约收口
 
-## S1-FIX 提示词（共享规范清理，可并行）
+> S5 不是单个会话。先做 #1 T01；#9–#14 每次只做一个 issue。不要把六个 ticket 塞进一个上下文。
 
 ```text
-【S1-FIX：共享基础规范清理】
+【S5-FIX：证书/审批 API 安全与契约收口】
 
-工作目录：/workspace/ssh-cert-authority
-基线：HEAD 59dae40；S1 改动未提交。
+工作目录：
+- #1：/workspace/sshCA-center（契约仓库）
+- #9–#14：/workspace/ssh-cert-authority（CA 仓库）
+GitHub issues：#1 T01 → #9 T09 → #10 T10 → #11 T11 / #12 T12 → #13 T13 → #14 T14
+Spec：specs/005-s5-fix.md
+前置：#3、#4、#6 已完成；#1 是 #11 的契约前置。
 
-目标：
-只清理跨 S1/S5 的共享规范问题，不改变业务语义。
+项目状态：
+- S5 端点和轮询已有；但 Subject 绑定、审批主体、断言、LocalGrant、fallback、410、观测 IP、契约测试仍缺失。
+- 当前证书创建只比较 Initiator/TransportHop UUID；审批审计取 body.Approver.Account。
+- required_approvals=0 可在没有 LocalGrant 时签发；15s fallback 无条件开放。
+- 当前契约 v1.0.0 没有 LocalGrant 字段；#11 依赖 #1 升到 v1.1.0。
 
-必须修：
-1. config/config.go：消除 integer env key 在 validation loop 与 envInt 中的重复登记；改为表驱动。
-2. api/server.go：让 route owner 注册自己的路由，删除先注册再字符串过滤的 stub 列表。
-3. 删除 NewServerWithHandler 未使用的 logger 参数。
-4. domain/service.go：删除 s.idempotent Middle Man，统一调用 runIdempotent 或保留一层但消除分叉。
-5. 为 error→problem 映射提供共享包，devices/certificates 共用。
-6. 补测试：路由注册、错误映射、配置默认值。
+任务（逐个 issue，不要一次全做）：
+1. #1：添加 LocalGrant 契约（设备/进程/Target/Principal/公钥指纹/有效期/签名），升 v1.1.0，更新样例/类型/文档。
+2. #9：证书申请 Subject/Initiator 绑定认证主体；伪造返回 DEVICE_MISMATCH/FORBIDDEN。
+3. #10：审批主体取认证 token；仅 GUI+approval_capable；断言绑定 request_id+revision+decision；缺失/错绑拒绝。
+4. #11：LocalGrant 签名/作用域校验；仅 0 审批 + auto_sign_allowed + 有效 grant 才签发；审计 grant_id。
+5. #12：双人审批不同 Subject、至少一人非发起人；第二审批人路由/eligibility；fallback 策略开关。
+6. #13：过期清理返回 410；观测 IP 只信 transport/可信代理；审计字段完整。
+7. #14：OpenAPI/Schema 契约测试；拆分 certificates.go；统一 error mapper；删除 server 路由过滤。
+
+注意事项：
+- 不得引入隐藏 body 字段；#1 未完成前不要做 #11。
+- 不信任 body 的 Subject/Initiator/Approver/IP。
+- 不实现完整 WebAuthn/Passkey、通用 attestation、BreakGlass entitlement、post-sign crash recovery（后续 issue）。
+- #14 最后做；不要在前面提前重构 certificates.go。
+- 每个 issue 单独 comment/close；测试证据必须包含契约校验。
 
 验收：
-- go test ./...、go vet ./...。
-- 不修改 OpenAPI 契约。
-- 不与 S5-FIX 同时改同一段 server 路由；合并顺序由你决定，但要在交接中说明。
+- 每个 issue 的 Acceptance 全绿；`go test ./...`、`go vet`；契约校验。
+- 安全测试覆盖伪造 Subject、伪造账号、缺失断言、单设备 0 审批、fallback 禁用、跨 Subject 第二审批。
+- #14 完成后，S5 才能整体验收。
 ```
 
-## 使用建议
+## 9. 交接模板
 
-1. 先跑 **S2-FIX + S3-FIX + S4-FIX**，三者可并行。
-2. 再跑 **S5-FIX**，因为它依赖 S2 的认证主体和 S3 的策略字段。
-3. **S1-FIX** 可并行，但和 S5-FIX 都要改 `api/server.go`，建议 S5-FIX 合并后再做，避免冲突。
-4. 每个修复会话结束都要求提交：改动文件、测试结果、契约是否变化、未完成项。
+每个 issue/session 结束都输出：
+
+```text
+【Handoff】
+- Issue：#N
+- 分支/commit：
+- 改动摘要：
+- 契约版本：
+- 测试命令与结果：
+- 未完成项 / 新 issue：
+- 下一个 issue 的前置条件：
+- 需要人工确认的决策：
+```
