@@ -123,7 +123,7 @@ diff -ru generated/ .generated/...
 
 
 - 新增可选 `local_grant` 对象：绑定设备、进程、Target、Principal、公钥指纹、有效期和设备签名。
-- 新增审计 IP 校准字段：`Declared_Initiator_IP`、`Declared_TransportHop_IP`、`Observed_Source_IP`、`Effective_Public_IP`、`IP_Resolution`、`IP_Classes`。
+- 新增审计 IP 校准字段：`Declared_Initiator_IP`、`Declared_TransportHop_IP`、`Observed_Source_IP`、`Effective_Public_IP`、`IP_Resolution`、`Declared_IP_Class`、`Observed_IP_Class`。
 - 标准证书 TTL 明确为默认 300s、最大 3600s（以 Schema 为准）。
 
 ## 7. 已知边界

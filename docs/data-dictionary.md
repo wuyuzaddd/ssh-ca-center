@@ -349,7 +349,7 @@ grant_id|device_uuid|process_identity|target_uuid|principal|public_key_fingerpri
 | `ip` | `IpAddress` | 是 | 审批端 IP |
 | `auth_method` | enum | 是 | `WINDOWS_HELLO`/`FIDO2`/`TPM`/`PASSWORD`/`SSO` |
 | `authenticated_at` | timestamp | 是 | 认证时间 |
-| `assertion` | string(base64) | 否 | Windows Hello/WebAuthn 断言，绑定 request_id 与 revision |
+| `assertion` | string(base64) | 否 | Windows Hello/WebAuthn 断言，绑定 request_id、revision 与 decision |
 
 决策响应：`request_id`、`status`（`APPROVED`/`DENIED`/`ISSUED`）、`revision`、`decided_at`、`decided_by`、`certificate_ready`、可选 `poll_after_seconds`。
 
