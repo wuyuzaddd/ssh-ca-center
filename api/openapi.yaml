@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: SSH Short-Lived Certificate & Audit API
-  version: 1.1.0
+  version: 1.1.1
   summary: 企业级 SSH 短时效证书签发、审批、审计与 CA 公钥收敛接口
   description: |
     本契约覆盖四组核心接口：
@@ -50,7 +50,7 @@ paths:
         无头 CLI 提交公钥、期望 TTL、Principal 与审计元数据。服务端校验设备身份与策略后创建 Pending 申请。
         - 仅接收公钥；私钥永不传输。
         - `principals` 仅允许目标账号名，禁止 UUID。
-        - `ttl_seconds` 会被策略裁剪到上限（默认 900s）。
+        - `ttl_seconds` 默认 300s、最大 3600s（以 Schema 为准），会被策略裁剪到更严格的上限。
         - 相同 `Idempotency-Key` 重放返回首次结果。
       security:
         - mtls: []
