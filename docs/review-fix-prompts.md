@@ -67,6 +67,16 @@
 7. GitHub：开工 comment“开始”，完成 comment 证据；Acceptance 全绿才 close；不要改 native blocked_by。
 8. 停止条件：前置未完成、需要新安全策略、需要契约变更但非 #1、缺少 Postgres/KMS、实现与 spec 冲突时停止并回报。
 
+### 3.1 Git 提交规则（详见 `AGENTS.md`）
+
+- 身份固定为 `wuyuzaddd <125140965+wuyuzaddd@users.noreply.github.com>`。
+- 一个 issue 一个分支：CA 工作从 `wip/s1-s5-review` 建 `fix/tNN-...`；契约工作从 `main` 建 `fix/tNN-...`。
+- 不直接提交 `main`；不 force-push `main` 或已发布 tag；历史重写需用户明确同意。
+- commit message 以 ticket 开头，例如 `T03: gate approval capability through policy`；body 写 issue 编号和测试命令。
+- 提交前：`go test ./...`、`go vet ./...`；契约变更再跑 `python3 scripts/validate_contract.py`；Postgres 集成若未设置 `SSHCA_TEST_DATABASE_URL`，不能声称通过。
+- 开工在 issue comment“开始 + 分支”；完成后 comment 测试证据/handoff；PR 合并且 Acceptance 全绿才 close。
+- 禁止提交 secrets、私钥、`.scratch/`、二进制、`.env`、本地 DB dump。
+
 ---
 
 ## 4. S1 — 共享脚手架（#2）
