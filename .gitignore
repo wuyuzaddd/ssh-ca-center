@@ -1,0 +1,10 @@
+# Generated contract types (produced locally or in downstream repositories)
+.generated/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+
+# Go
+/models/go/bin/

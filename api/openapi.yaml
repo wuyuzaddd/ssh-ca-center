@@ -1,0 +1,831 @@
+openapi: 3.1.0
+info:
+  title: SSH Short-Lived Certificate & Audit API
+  version: 1.0.0
+  summary: 企业级 SSH 短时效证书签发、审批、审计与 CA 公钥收敛接口
+  description: |
+    本契约覆盖四组核心接口：
+    1. 无头 CLI 证书申请与状态轮询；
+    2. Windows 审批端待审批列表与审批决策；
+    3. 审计数据模型（通过 `audit` 对象与 AuditEvent Schema 表达）；
+    4. 全量 CLI 的 CA 公钥收敛，以及支撑紧急吊销的 KRL 接口。
+
+    ## 设计约束
+    - 设备 UUID 只作为 API 元数据与审计字段，**不得**进入证书 Principal、KeyID 或 Comment。
+    - `ConnectionMode=DIRECT` 表示发起设备直连目标；`VIA_TRANSPORT_HOP` 表示 GUI 经 TCP-only 跳板主机到目标，必须携带 `TransportHop_*`。
+    - 所有接口仅通过 HTTPS + mTLS 暴露；生产环境默认绑定 localhost，经可信反向代理对外。
+    - 时间一律为 RFC 3339 UTC；证书有效期由目标机时钟判定，所有节点强制 NTP。
+    - 错误统一为 RFC 9457 `application/problem+json`。
+  contact:
+    name: Platform Security / SSH CA Team
+  license:
+    name: Internal Use Only
+    identifier: LicenseRef-Internal-Use-Only
+servers:
+  - url: https://ca.internal.example.com
+    description: 生产环境（经反向代理）
+  - url: https://localhost:8443
+    description: 本机/调试（CA 默认仅监听 localhost）
+security:
+  - mtls: []
+    deviceToken: []
+tags:
+  - name: Certificates
+    description: 证书申请与状态轮询（无头 CLI）
+  - name: Approvals
+    description: 待审批列表与人工审批（Windows bwssh）
+  - name: Trust
+    description: CA 公钥收敛与 KRL 同步（全量 CLI）
+  - name: Devices
+    description: 设备注册、mTLS 签发与撤销
+  - name: Audit
+    description: 设备侧审计事件批量上传
+paths:
+  /v1/certificates:
+    post:
+      tags: [Certificates]
+      operationId: createCertificateRequest
+      summary: 提交短时效证书申请
+      description: |
+        无头 CLI 提交公钥、期望 TTL、Principal 与审计元数据。服务端校验设备身份与策略后创建 Pending 申请。
+        - 仅接收公钥；私钥永不传输。
+        - `principals` 仅允许目标账号名，禁止 UUID。
+        - `ttl_seconds` 会被策略裁剪到上限（默认 900s）。
+        - 相同 `Idempotency-Key` 重放返回首次结果。
+      security:
+        - mtls: []
+          deviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/certificate-request.schema.json'
+            examples:
+              viaTransportHop:
+                summary: Windows 经无头跳板申请（vscode）
+                value:
+                  public_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyMaterial alice@win-alice-01
+                  public_key_fingerprint_sha256: SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU
+                  ttl_seconds: 300
+                  principals: [alice]
+                  audit:
+                    ConnectionMode: VIA_TRANSPORT_HOP
+                    Subject_UUID: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                    Subject_Account: alice@corp.example.com
+                    Subject_Type: HUMAN
+                    Approver_Device_UUID: 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b
+                    Initiator_UUID: 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b
+                    Initiator_Hostname: win-alice-01.corp.example.com
+                    Initiator_IP: 10.10.20.15
+                    Initiator_Platform: WINDOWS
+                    Target_UUID: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    Target_Hostname: prod-db-01
+                    Target_IP: 10.0.30.8
+                    App_Context: vscode
+                    App_Context_Source: DECLARED
+                    TransportHop_UUID: 1a2b3c4d-6e5f-4a3b-9c8d-7e6f5a4b3c2d
+                    TransportHop_Hostname: bastion-a
+                    TransportHop_IP: 10.0.40.5
+                    TransportHop_Session_ID: bw-7f3a9c2e-01
+                  certificate_options:
+                    permit_pty: true
+                    permit_port_forwarding: false
+                    permit_agent_forwarding: false
+                    source_address: [10.0.0.0/8]
+              direct:
+                summary: 无头主机直连目标
+                value:
+                  public_key: ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIExampleKeyMaterial deploy@bastion-a
+                  ttl_seconds: 300
+                  principals: [deploy]
+                  audit:
+                    ConnectionMode: DIRECT
+                    Subject_UUID: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                    Subject_Account: alice@corp.example.com
+                    Subject_Type: HUMAN
+                    Approver_Device_UUID: 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b
+                    Initiator_UUID: 1a2b3c4d-6e5f-4a3b-9c8d-7e6f5a4b3c2d
+                    Initiator_Hostname: bastion-a
+                    Initiator_IP: 10.0.40.5
+                    Initiator_Platform: LINUX
+                    Target_UUID: 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    Target_Hostname: prod-db-01
+                    Target_IP: 10.0.30.8
+                    App_Context: ssh
+                    App_Context_Source: DECLARED
+      responses:
+        '202':
+          description: 申请已创建，等待审批/签发。
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/certificate-status.schema.json#/$defs/RequestReceipt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/certificates/{request_id}:
+    get:
+      tags: [Certificates]
+      operationId: getCertificateRequestStatus
+      summary: 轮询申请状态并取回证书
+      description: |
+        仅当 `status=ISSUED` 时返回 `certificate`；`PENDING`/`APPROVED` 返回 `retry_after_seconds`。
+        支持 `ETag`/`If-None-Match` 与最长 25 秒的长轮询 `wait_seconds`。
+        终态：`ISSUED`、`DENIED`、`EXPIRED`、`CANCELLED`、`FAILED`。
+      security:
+        - mtls: []
+          deviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - name: wait_seconds
+          in: query
+          required: false
+          description: 长轮询等待秒数；0 表示立即返回，最大 25。
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 25
+            default: 0
+        - name: If-None-Match
+          in: header
+          required: false
+          description: 传入上次响应的 ETag；状态未变化时返回 304。
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      responses:
+        '200':
+          description: 当前申请状态。
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/certificate-status.schema.json'
+              examples:
+                pending:
+                  summary: 等待审批
+                  value:
+                    request_id: 6f9619ff-8b86-4c8f-a3f5-2b7c1e9d0123
+                    status: PENDING
+                    revision: 0
+                    created_at: '2026-12-09T08:00:01Z'
+                    updated_at: '2026-12-09T08:00:01Z'
+                    expires_at: '2026-12-09T08:02:01Z'
+                    poll_after_seconds: 1
+                    decision: null
+                    certificate: null
+                    failure: null
+                issued:
+                  summary: 已签发
+                  value:
+                    request_id: 6f9619ff-8b86-4c8f-a3f5-2b7c1e9d0123
+                    status: ISSUED
+                    revision: 3
+                    created_at: '2026-12-09T08:00:01Z'
+                    updated_at: '2026-12-09T08:00:14Z'
+                    expires_at: '2026-12-09T08:02:01Z'
+                    certificate:
+                      certificate: ssh-ed25519-cert-v01@openssh.com AAAAIExampleCertificateBody
+                      ca_key_id: ca-2026-01
+                      serial: '1844674407370955161'
+                      key_id: 'sshca:6f9619ff-8b86-4c8f-a3f5-2b7c1e9d0123'
+                      principals: [alice]
+                      valid_after: '2026-12-09T07:59:44Z'
+                      valid_before: '2026-12-09T08:05:01Z'
+                      fingerprint_sha256: SHA256:47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU
+                      certificate_type: user
+                      issued_at: '2026-12-09T08:00:14Z'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/approvals/pending:
+    get:
+      tags: [Approvals]
+      operationId: listPendingApprovals
+      summary: 拉取待审批列表（Windows）
+      description: |
+        返回适合 Windows 审批 UI 的只读快照，不含私钥与完整公钥，仅含公钥指纹。
+        `revision` 必须随审批决策回传，用于乐观并发控制。
+        支持游标分页与按目标、应用上下文、连接模式、风险等级过滤。
+      security:
+        - mtls: []
+          approverToken: []
+      parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            default: 50
+        - name: cursor
+          in: query
+          schema:
+            type: string
+            maxLength: 512
+        - name: target_uuid
+          in: query
+          schema:
+            $ref: '../schemas/common.schema.json#/$defs/Uuid'
+        - name: app_context
+          in: query
+          schema:
+            $ref: '../schemas/common.schema.json#/$defs/AppContext'
+        - name: connection_mode
+          in: query
+          schema:
+            $ref: '../schemas/common.schema.json#/$defs/ConnectionMode'
+        - name: risk_level
+          in: query
+          schema:
+            $ref: '../schemas/common.schema.json#/$defs/RiskLevel'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      responses:
+        '200':
+          description: 待审批申请列表。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/pending-approval.schema.json'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/approvals/{request_id}:
+    get:
+      tags: [Approvals]
+      operationId: getPendingApproval
+      summary: 查看单条待审批申请详情（Windows）
+      description: |
+        返回单条仍处于 PENDING 的申请详情。若已被决策或过期，返回 409 `APPROVAL_ALREADY_DECIDED`。
+      security:
+        - mtls: []
+          approverToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      responses:
+        '200':
+          description: 待审批申请详情。
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/pending-approval.schema.json#/$defs/PendingApproval'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/approvals/{request_id}/decision:
+    post:
+      tags: [Approvals]
+      operationId: decideApproval
+      summary: 下发批准或拒绝（Windows）
+      description: |
+        记录人工决策并触发证书签发：
+        - `APPROVE`：校验 Windows Hello/TPM 断言与 `expected_revision` 后进入 APPROVED，随后调用 KMS 签发。
+        - `DENY`：终态，必须提供 reason。
+        - `remembered_authorization` 仅用于审计，表示 bwssh 本地“记住此授权”；绝不改变证书 TTL，也不允许 CA 跳过审批策略。
+        - 同一 `Idempotency-Key` 重放返回首次结果。
+      security:
+        - mtls: []
+          approverToken: []
+      parameters:
+        - $ref: '#/components/parameters/RequestIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/approval-decision.schema.json'
+            examples:
+              approve:
+                summary: 批准（Windows Hello）
+                value:
+                  decision: APPROVE
+                  expected_revision: 1
+                  reason: 变更单 CHG-20261209-001
+                  approver:
+                    account: CORP\alice
+                    device_uuid: 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b
+                    hostname: win-alice-01.corp.example.com
+                    ip: 10.10.20.15
+                    auth_method: WINDOWS_HELLO
+                    authenticated_at: '2026-12-09T08:00:09Z'
+                    assertion: YWJjZGVmZ2hpamtsbW5vcA==
+                  remembered_authorization:
+                    enabled: true
+                    scope: APP_AND_TARGET
+                    ttl_seconds: 3600
+              deny:
+                summary: 拒绝
+                value:
+                  decision: DENY
+                  expected_revision: 1
+                  reason: 未经变更审批
+                  approver:
+                    account: CORP\alice
+                    device_uuid: 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b
+                    hostname: win-alice-01.corp.example.com
+                    ip: 10.10.20.15
+                    auth_method: WINDOWS_HELLO
+                    authenticated_at: '2026-12-09T08:00:09Z'
+      responses:
+        '200':
+          description: 决策已记录；签发可能同步完成或异步进行。
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/approval-decision.schema.json#/$defs/ApprovalDecisionResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '410':
+          $ref: '#/components/responses/Gone'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/ca/public-keys:
+    get:
+      tags: [Trust]
+      operationId: getCAPublicKeys
+      summary: 全量拉取受信 CA 公钥与状态
+      description: |
+        返回当前信任 bundle。CLI 必须：
+        - 按 `fingerprint_sha256` 去重并原子更新 trust 文件；
+        - 始终保留至少一个 `ACTIVE` key；
+        - `DEPRECATED` 保留至 `grace_period_ends_at`；
+        - `REVOKED` 立即移除。
+        响应支持 ETag/304；刷新需加随机抖动。
+      security:
+        - mtls: []
+          deviceToken: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: 上次响应 ETag；未变化返回 304。
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      responses:
+        '200':
+          description: CA 公钥 bundle。
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/ca-public-key.schema.json'
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/revocations/krl:
+    get:
+      tags: [Trust]
+      operationId: getRevocationList
+      summary: 拉取 OpenSSH KRL
+      description: |
+        返回 OpenSSH KRL 二进制，用于紧急吊销已签发证书。短时效不能替代吊销机制。
+        CLI 应以 ETag 条件请求；更新后由高权限 helper 原子写入 `/etc/ssh/revoked_keys` 并 reload sshd。
+      security:
+        - mtls: []
+          deviceToken: []
+      parameters:
+        - name: If-None-Match
+          in: header
+          required: false
+          description: 上次响应 ETag；未变化返回 304。
+          schema:
+            type: string
+            maxLength: 128
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      responses:
+        '200':
+          description: OpenSSH KRL 二进制。
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            X-KRL-Version:
+              description: KRL 版本号，单调递增。
+              schema:
+                type: integer
+                minimum: 0
+            X-KRL-Generated-At:
+              description: KRL 生成时间（RFC 3339 UTC）。
+              schema:
+                type: string
+                format: date-time
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '304':
+          $ref: '#/components/responses/NotModified'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/devices/enroll:
+    post:
+      tags: [Devices]
+      operationId: enrollDevice
+      summary: 使用一次性 token 注册设备并签发 mTLS 证书
+      description: |
+        MDM/CMDB 预置一次性 enrollment token；客户端提交 CSR、device_uuid、client_type 与 Subject 绑定。
+        CA 校验 token 与 CSR 后签发设备证书和短时 device token。
+        `approval_capable` 由 client_type 与策略决定，客户端不能自封。
+      security:
+        - enrollmentToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/device-enrollment.schema.json'
+            examples:
+              windowsGui:
+                summary: Windows GUI 注册
+                value:
+                  device_uuid: 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b
+                  hostname: win-alice-01.corp.example.com
+                  platform: WINDOWS
+                  client_type: WINDOWS_GUI
+                  subject_uuid: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  subject_account: alice@corp.example.com
+                  csr_pem: "-----BEGIN CERTIFICATE REQUEST-----\nMIIB...\n-----END CERTIFICATE REQUEST-----\n"
+      responses:
+        '201':
+          description: 设备已注册并签发 mTLS 证书。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/device-enrollment.schema.json#/$defs/DeviceEnrollmentResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/devices/{device_uuid}/revoke:
+    post:
+      tags: [Devices]
+      operationId: revokeDevice
+      summary: 撤销设备、审批能力、未过期证书与 BreakGlass 缓存
+      description: |
+        管理接口。撤销设备时同时置 `approval_capable=false`、撤销设备令牌/mTLS、把未过期证书序列号加入 KRL、
+        清理 BreakGlass 缓存，并通知该 Subject 的其他 GUI 设备。
+      security:
+        - mtls: []
+          adminToken: []
+      parameters:
+        - $ref: '#/components/parameters/DeviceUuidPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/device-enrollment.schema.json#/$defs/DeviceRevocationRequest'
+      responses:
+        '202':
+          description: 撤销已受理；KRL 异步生成。
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/device-enrollment.schema.json#/$defs/DeviceRevocationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/audit/events:
+    post:
+      tags: [Audit]
+      operationId: ingestAuditEvents
+      summary: 批量上传设备侧审计事件
+      description: |
+        Windows/Linux GUI 与 Linux headless 将本地缓冲的审计事件批量上传；批次由设备密钥签名。
+        同一 `batch_id` 与 `event_id` 重放视为幂等；CA 落 WORM 存储，不提供用户查询 API。
+      security:
+        - mtls: []
+          deviceToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/audit-batch.schema.json'
+      responses:
+        '202':
+          description: 批次已接收，逐事件返回接收/去重/拒绝结果。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/audit-batch.schema.json#/$defs/AuditBatchReceipt'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '413':
+          $ref: '#/components/responses/PayloadTooLarge'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+components:
+  securitySchemes:
+    mtls:
+      type: mutualTLS
+      description: |
+        强制双向 TLS。CA 只接受由企业设备 CA 签发且 `device_uuid` 与令牌绑定一致的客户端证书；
+        Windows 审批端使用设备证书 + 短时审批令牌。
+    enrollmentToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
+      description: |
+        由 MDM/CMDB 发放的一次性 enrollment token，仅用于首次注册；有效期短、单次使用、绑定 device_uuid 与 subject_uuid。
+    adminToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        CA 管理端令牌，仅用于设备撤销等高权限操作；必须同时通过 mTLS，并记录管理审计。
+    deviceToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        无头 CLI 的短时设备令牌，运行在 mTLS 通道上。
+        JWT 必须包含 `sub`（device_uuid）、`role=cli`、`aud`、`exp`；服务端校验其与请求审计中的设备 UUID 绑定关系。
+    approverToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: |
+        Windows 审批端的短时令牌，由企业 IdP / Windows Hello 流程签发。
+        JWT 必须包含 `sub`、`device_uuid`、`amr`（含 `hwk`/Windows Hello）、`auth_time`、`aud`、`exp`。
+  parameters:
+    DeviceUuidPath:
+      name: device_uuid
+      in: path
+      required: true
+      description: 已注册设备 UUID。
+      schema:
+        $ref: '../schemas/common.schema.json#/$defs/Uuid'
+    RequestIdPath:
+      name: request_id
+      in: path
+      required: true
+      description: CA 生成的申请单 ID（同时作为证书 KeyID 的命名空间）。
+      schema:
+        $ref: '../schemas/common.schema.json#/$defs/Uuid'
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: 幂等键；同 key 重放返回首次结果。建议 UUID 或随机 128-bit 十六进制。
+      schema:
+        type: string
+        minLength: 16
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+    RequestCorrelationId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: 调用方生成的关联 ID；服务端回显，便于跨组件排障。
+      schema:
+        type: string
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
+  headers:
+    ETag:
+      description: 状态版本；用于 If-None-Match 条件请求。
+      schema:
+        type: string
+        maxLength: 128
+    XRequestID:
+      description: 服务端关联 ID。
+      schema:
+        type: string
+        maxLength: 128
+    Location:
+      description: 新创建资源的轮询地址。
+      schema:
+        type: string
+        format: uri-reference
+  responses:
+    BadRequest:
+      description: 请求格式错误（JSON 解析、类型、必填字段等）。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    Unauthorized:
+      description: 未认证或令牌失效。
+      headers:
+        WWW-Authenticate:
+          schema:
+            type: string
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    Forbidden:
+      description: 已认证但无权限（设备不匹配、审批角色缺失等）。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    NotFound:
+      description: 申请单不存在或已清理。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    Gone:
+      description: 申请单已过期并被清理；客户端应重新申请。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    Conflict:
+      description: 状态冲突（revision 过期、重复决策或申请已不处于 PENDING）。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    IdempotencyConflict:
+      description: 相同 Idempotency-Key 携带了不同请求体。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    UnprocessableEntity:
+      description: 语义校验失败（TTL 超策略、Principal 含 UUID、公钥非法、审计字段组合非法等）。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    PayloadTooLarge:
+      description: 批次超过 500 条或请求体超过服务端上限。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    TooManyRequests:
+      description: 触发限流。
+      headers:
+        Retry-After:
+          description: 建议重试秒数。
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    ServiceUnavailable:
+      description: 依赖不可用（KMS/存储/反向代理等）。
+      headers:
+        Retry-After:
+          description: 建议重试秒数。
+          schema:
+            type: integer
+            minimum: 0
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    NotModified:
+      description: 资源未变化。
+      headers:
+        ETag:
+          $ref: '#/components/headers/ETag'

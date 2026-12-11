@@ -1,0 +1,538 @@
+# 数据字典
+
+本文定义 `api/openapi.yaml` 与 `schemas/*.schema.json` 中的字段语义。**JSON Schema 是机器可校验的权威定义**；本文补充业务语义、信任边界与跨字段校验规则。
+
+- 时间：RFC 3339 UTC（`2026-12-09T08:00:00Z`）。
+- 传输字段：`snake_case`；唯一例外是 `audit` 对象，保留规范审计名（`Initiator_UUID` 等）。
+- 字符串长度按 Unicode 字符计数；IP 同时接受 IPv4/IPv6。
+- “必填”指在该对象出现时必填；条件必填在备注中说明。
+
+---
+
+## 1. 通用类型
+
+| 类型 | 定义 | 约束 |
+|---|---|---|
+| `Uuid` | RFC 4122 UUID | 带连字符；版本 1–8、variant 8/9/a/b |
+| `Hostname` | 主机名/FQDN | 1–253 字符，RFC 1123 label |
+| `IpAddress` | IPv4/IPv6 | `format: ipv4` 或 `format: ipv6` |
+| `Timestamp` | RFC 3339 | UTC，通常以 `Z` 结尾 |
+| `Sha256Fingerprint` | OpenSSH 指纹 | `SHA256:` + 43 字符 Base64（可带 `=`） |
+| `Principal` | SSH 账号名 | 1–64 字符，`[A-Za-z_][A-Za-z0-9._-]*`；**禁止 UUID**、逗号、空白、换行 |
+| `PublicKey` | OpenSSH 公钥 | 单行；允许 `ssh-ed25519`、`ecdsa-sha2-nistp256`、`sk-ssh-ed25519@openssh.com`、`sk-ecdsa-sha2-nistp256@openssh.com`；禁止私钥/PEM/多行 |
+| `DeviceRef` | 设备三元组 | `device_uuid` + `hostname` + `ip`；可选 `platform` |
+
+> **UUID 边界**：`device_uuid` 只用于 API 元数据与审计关联，**不得**写入证书 Principal、KeyID、Comment 或 `authorized_keys`。
+
+---
+
+## 2. 证书申请 `CertificateRequest`
+
+`POST /v1/certificates` 请求体。
+
+| 字段 | 类型 | 必填 | 约束/默认 | 说明 |
+|---|---|---|---|---|
+| `public_key` | `PublicKey` | 是 | ≤ 4096 字符，单行 | 调用方生成的**公钥**；私钥绝不上传 |
+| `certificate_purpose` | enum | 否 | `STANDARD`（默认）/`BREAK_GLASS_CACHE` | 标准短时效证书或预签发离线缓存证书 |
+| `break_glass_entitlement_id` | string | 条件 | `BREAK_GLASS_CACHE` 必填 | 限时应急授权 ID |
+| `public_key_fingerprint_sha256` | `Sha256Fingerprint` | 否 | 服务端必须重算并比对 | 供审批 UI 展示；不一致返回 422 |
+| `ttl_seconds` | integer | 是 | STANDARD 60–3600；BREAK_GLASS_CACHE 300–604800 | 期望有效期；标准证书默认上限 900s，缓存证书默认 24h、最大 7d |
+| `principals` | array<`Principal`> | 是 | 1–16，唯一 | 目标 SSH 账号；禁止 UUID |
+| `audit` | `AuditContext` | 是 | 见 §3 | 审计元数据；不可信输入 |
+| `certificate_options` | `CertificateOptions` | 否 | 见 §2.1 | 请求的 OpenSSH 扩展/关键选项 |
+| `attestation` | `Attestation` | 否 | 见 §2.2 | Windows/跳板代理对请求载荷的签名 |
+| `client` | object | 否 | `component`/`version`/`os` | 仅遥测，不参与授权 |
+
+### 2.1 `CertificateOptions`
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `force_command` | string | 否 | 1–1024，禁止 NUL/CR/LF | `force-command` critical option |
+| `source_address` | array<string> | 否 | 1–16，CIDR | `source-address` critical option |
+| `permit_pty` | boolean | 否 | 默认 `true` | 是否允许分配 PTY |
+| `permit_port_forwarding` | boolean | 否 | 默认 `false` | 端口转发 |
+| `permit_agent_forwarding` | boolean | 否 | 默认 `false` | Agent 转发 |
+| `permit_x11_forwarding` | boolean | 否 | 默认 `false` | X11 转发 |
+
+CA 可将选项进一步收紧；最终生效值以签发响应 `extensions` 为准。
+
+### 2.2 `Attestation`
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `signer` | enum | 是 | `WINDOWS_AGENT` / `TRANSPORT_HOP_AGENT` / `CLI` | 签名主体类型；`TRANSPORT_HOP_AGENT` 为 v1 名称，不再使用旧 `FORWARDER_AGENT` |
+| `key_id` | string | 否 | ≤128 | 签名密钥标识，公钥由 CA 侧解析 |
+| `signature` | string(base64) | 是 | 16–16384 | 对规范化载荷的签名 |
+| `signed_at` | timestamp | 是 | 与服务端时间偏差受限 | 签名时间 |
+| `nonce` | string(base64) | 是 | 8–256 | 防重放随机数 |
+| `payload_sha256` | string(hex) | 是 | 64 位小写十六进制 | 规范化 JSON 载荷哈希 |
+
+---
+
+## 3. 审计上下文 `AuditContext`
+
+`CertificateRequest.audit` 与审计事件共享的字段集合。
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `ConnectionMode` | enum | 是 | `DIRECT` / `VIA_TRANSPORT_HOP` | 区分直连与跳板 |
+| `Subject_UUID` | `Uuid` | 是 | 不是设备 UUID | 人/工作负载的稳定身份；来自 IdP 或 CA 本地账号 |
+| `Subject_Account` | string | 是 | ≤256 | UPN、sAMAccountName、服务账号名或 CA 本地账号 |
+| `Subject_Type` | enum | 是 | `HUMAN` / `SERVICE` | 人类或工作负载 |
+| `Subject_Owner_UUID` | `Uuid` | 条件 | `SERVICE` 必填，`HUMAN` 禁止 | 服务账号的责任人 |
+| `Approver_Device_UUID` | `Uuid` | 否 | 必须是 `approval_capable=true` 的 GUI 设备 | 指定审批设备；缺省由策略解析 |
+| `Initiator_UUID` | `Uuid` | 是 | 与 Target/TransportHop 两两不同 | 实际提交申请的设备；跳板场景为 Windows GUI |
+| `Initiator_Hostname` | `Hostname` | 是 | — | 发起方主机名 |
+| `Initiator_IP` | `IpAddress` | 是 | 服务端校准 | 发起方 IP；跳板场景为声明值 |
+| `Initiator_Platform` | enum | 否 | `LINUX`/`WINDOWS`/`MACOS`/`OTHER` | 发起方平台 |
+| `Initiator_Account` | string | 否 | ≤256 | 发起方 OS/域账号，仅取证 |
+| `Target_UUID` | `Uuid` | 是 | — | 目标设备 UUID |
+| `Target_Hostname` | `Hostname` | 是 | — | 目标主机名 |
+| `Target_IP` | `IpAddress` | 是 | — | 目标 IP |
+| `App_Context` | string | 是 | `^[a-z0-9][a-z0-9._-]{0,63}$` | 应用上下文，如 `vscode`/`cmd`/`powershell`/`wsl`/`ssh`/`unknown` |
+| `App_Context_Source` | enum | 是 | `DECLARED`/`PROCESS_TREE`/`UNAVAILABLE` | 应用上下文来源；不可用时风险升级 |
+| `TransportHop_UUID` | `Uuid` | 条件 | `VIA_TRANSPORT_HOP` 必填，`DIRECT` 禁止 | 跳板主机 UUID |
+| `TransportHop_Hostname` | `Hostname` | 条件 | 同上 | 跳板主机名 |
+| `TransportHop_IP` | `IpAddress` | 条件 | 同上 | 跳板 IP；通常是服务端观测源 IP |
+| `TransportHop_Session_ID` | string | 否 | 8–128，`[A-Za-z0-9._:-]` | 跳板会话关联 ID |
+
+条件规则（JSON Schema `if/then/else` 已编码）：
+
+- `ConnectionMode=DIRECT`：`TransportHop_*` 必须全部缺省。
+- `ConnectionMode=VIA_TRANSPORT_HOP`：`TransportHop_UUID`、`TransportHop_Hostname`、`TransportHop_IP` 必填。
+- `VIA_TRANSPORT_HOP` 且 `App_Context_Source=UNAVAILABLE`：`App_Context` 必须为 `unknown`。
+
+### 场景矩阵
+
+| 场景 | ConnectionMode | Initiator | TransportHop | Target | App_Context |
+|---|---|---|---|---|---|
+| 无头 A 直连 B | `DIRECT` | A | — | B | `ssh` / 工具名 |
+| Windows 经 A 到 B | `VIA_TRANSPORT_HOP` | Windows | A | B | `vscode`/`cmd`/… |
+| 跳板降级 | `VIA_TRANSPORT_HOP` | Windows | A | B | `unknown`（`UNAVAILABLE`） |
+
+### 3.1 设备能力与审批路由
+
+设备注册时必须声明 `client_type` 与 `approval_capable`：
+
+| `client_type` | 审批能力 | 说明 |
+|---|---|---|
+| `WINDOWS_GUI` | 是 | v1 审批端；fork bwssh 改造 |
+| `LINUX_GUI` | 是 | v1 Linux 桌面客户端 |
+| `LINUX_HEADLESS` | 否 | 仅申请/轮询/信任同步，不弹审批 |
+| `ANDROID_GUI` | 是 | 后续版本完整 SSH 客户端 |
+
+审批路由规则：
+
+- 只有 `approval_capable=true` 的 GUI 设备能拉取和决策。
+- GUI 发起的请求默认路由到本设备（自己批自己）。
+- Headless 请求必须带 `Approver_Device_UUID`，或由 `PolicyProvider` 解析默认审批设备。
+- 若指定设备在 `approval_fallback_at` 前未处理，按策略向该 Subject 的其他 GUI 设备开放；默认 15 秒。
+- 审批设备 60 天无审批动作，或 30 天无心跳，自动撤销 `approval_capable`；需 CA 管理员或另一台已认证 GUI 重新指定。
+- `Approver_Device_UUID`、`last_approval_at`、`last_seen_at`、`approval_revoked_at` 进入设备注册表与审计。
+
+### 3.2 本地授权与自动签发
+
+`LocalGrant` 是客户端本地的免审批授权，不是服务端长期授权：
+
+- 作用域：`(Device_UUID, Process_Identity, Target_UUID, Principal, PublicKey_Fingerprint)`。
+- 时长：1–1440 分钟可配置，默认 15 分钟；不得跨重启持久化。
+- 锁屏、空闲锁定、退出、手动撤销即清除。
+- “自动签发模式”是 `LocalGrant` 的预设，不改变 CA 策略，也不允许离线签发。
+- 客户端必须产生 `LOCAL_GRANT` / `AUTO_SIGN` 审计；当前 v1.0.0 契约尚未定义 `grant_id` 与进程身份的专用 CA 字段，S10 前需补齐契约（见 `TODO.md`）。证书 TTL 仍由策略裁剪。
+
+### 3.3 BreakGlass 缓存证书
+
+当 CA 不可达时，允许使用**预签发缓存证书**（v1 唯一离线签发替代方案）：
+
+- 绑定专用应急密钥，存 OS Keystore/TPM/Keychain，与日常临时密钥隔离。
+- 默认 TTL 24 小时，部署可调上限 7 天；最多 5 个 Target。
+- 禁止端口转发、agent 转发、X11；可配置 `force-command`/`source-address`。
+- 在线时每 6 小时自动续期；CA 可吊销缓存证书序列号。
+- 离线激活必须本地再认证、填写 reason、显式确认，并产生高优先级审计事件；恢复联网后补传审计。
+- Emergency CA（离线 CA 私钥）作为 v1.1 可选兜底：仅在缓存过期/未覆盖目标时启用，要求双人物理授权，TTL ≤ 15 分钟。
+
+### 3.4 离线认证
+
+- 企业模式：IdP 在线验证；离线只允许使用已签发且未过期的证书。
+- 可缓存 Argon2id 密码验证器最多 8 小时，仅用于本地解锁/激活；不得离线签发新证书。
+- Windows Hello / Linux keyring / Android biometrics 可作为本地认证器，但不作为 `Subject_UUID` 来源。
+
+---
+
+## 4. 审计事件 `AuditEvent`
+
+落库/WORM/SIEM 的不可变记录。除 §3 全部字段外：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `SchemaVersion` | const `"1.0"` | 是 | 审计 schema 版本 |
+| `EventID` | `Uuid` | 是 | 事件唯一 ID |
+| `RequestID` | `Uuid` | 是 | 申请单 ID |
+| `EventType` | enum | 是 | 见 §4.1 |
+| `EventTime` | timestamp | 是 | 业务发生时间 |
+| `RecordedAt` | timestamp | 是 | 服务端落盘时间 |
+| `Observed_Source_IP` | `IpAddress` | 否 | CA/可信反代观测到的源 IP |
+| `Principals` | array<`Principal`> | 是 | 1–16 |
+| `TTL_Seconds` | integer | 是 | **策略裁剪后**的有效 TTL（STANDARD 60–3600；BREAK_GLASS_CACHE 300–604800） |
+| `Certificate_Purpose` | enum | 否 | `STANDARD` / `BREAK_GLASS_CACHE`；缺省按 `STANDARD` |
+| `PublicKey_Algorithm` | enum | 条件 | 签发事件必填 |
+| `PublicKey_Fingerprint_SHA256` | fingerprint | 条件 | 签发事件必填 |
+| `Certificate_Serial` | string(decimal) | 条件 | 签发事件必填；避免 JSON 数值精度丢失 |
+| `Certificate_Key_ID` | string | 条件 | 约定 `sshca:<RequestID>` |
+| `CA_Key_ID` | string | 条件 | 签发所用 CA key |
+| `Certificate_Valid_After` | timestamp | 条件 | 签发事件必填 |
+| `Certificate_Valid_Before` | timestamp | 条件 | 签发事件必填 |
+| `Approver_UUID` | `Uuid` | 条件 | 审批事件必填 |
+| `Approver_Account` | string | 条件 | 审批事件必填 |
+| `Approval_Method` | enum | 条件 | 审批事件必填 |
+| `ApprovedAt` | timestamp | 条件 | 审批事件必填 |
+| `Decision_Reason` | string | 否 | 审批理由，≤1024 |
+| `Remembered_Authorization` | boolean | 否 | bwssh 本地记忆选择；仅审计 |
+| `Policy_ID` | string | 否 | 命中的策略 ID |
+| `Policy_Decision` | `ALLOW`/`DENY` | 否 | 策略结论 |
+| `Policy_Reasons` | array<string> | 否 | 策略原因 |
+| `Request_Origin` | enum | 是 | `CLI` / `WINDOWS_APPROVAL` / `SYSTEM` |
+| `Attestation_Verified` | boolean | 否 | 断言是否通过验证 |
+| `Attestation` | `Attestation` | 否 | 原始断言 |
+| `Prev_Record_Hash` | hex64 | 否 | 上一条记录哈希（哈希链） |
+| `Record_Hash` | hex64 | 否 | 本条记录哈希 |
+
+### 4.1 `EventType`
+
+| 值 | 触发点 |
+|---|---|
+| `REQUEST_RECEIVED` | 申请创建、进入 Pending |
+| `APPROVAL_GRANTED` | 人工批准 |
+| `APPROVAL_DENIED` | 人工拒绝 |
+| `CERTIFICATE_ISSUED` | KMS 签名成功、证书落库 |
+| `ISSUANCE_FAILED` | 签名/策略失败 |
+| `REQUEST_EXPIRED` | 超过审批截止时间 |
+| `REQUEST_CANCELLED` | 调用方撤销 |
+| `CERTIFICATE_REVOKED` | 紧急吊销并进入 KRL |
+
+---
+
+## 5. 状态响应 `CertificateStatusResponse`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `request_id` | `Uuid` | 是 | 申请单 ID |
+| `status` | enum | 是 | `PENDING`/`APPROVED`/`ISSUED`/`DENIED`/`EXPIRED`/`CANCELLED`/`FAILED` |
+| `revision` | integer | 是 | 单调递增；作为 ETag |
+| `created_at` | timestamp | 是 | 创建时间 |
+| `updated_at` | timestamp | 是 | 最近状态变更 |
+| `expires_at` | timestamp | 是 | **审批截止时间**，非证书有效期 |
+| `poll_after_seconds` | integer | 条件 | PENDING/APPROVED 必填；0–300 |
+| `decision` | object/null | 否 | 决策摘要 |
+| `certificate` | object/null | 条件 | 仅 `ISSUED` 非空 |
+| `failure` | object/null | 条件 | 仅 `FAILED` 非空 |
+
+`decision`：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `decision` | `APPROVE`/`DENY` | 是 | 人工决策 |
+| `decided_at` | timestamp | 是 | 决策时间 |
+| `approver_account` | string | 否 | 审批人账号 |
+| `reason` | string | 否 | 理由 |
+
+`failure`：`code`（`KMS_UNAVAILABLE`/`KMS_POLICY_DENIED`/`SIGNING_TIMEOUT`/`INVALID_PUBLIC_KEY`/`INTERNAL_ERROR`）、`message`、`retryable`。
+
+### 5.1 `IssuedCertificate`
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `certificate` | string | 是 | 单行 OpenSSH 证书 |
+| `ca_key_id` | string | 是 | 签名 CA key |
+| `serial` | string(decimal) | 是 | 证书序列号 |
+| `key_id` | string | 是 | `sshca:<RequestID>` |
+| `principals` | array<`Principal`> | 是 | 目标账号 |
+| `valid_after` | timestamp | 是 | 生效时间（`now - 30s` 吸收偏移） |
+| `valid_before` | timestamp | 是 | 失效时间 |
+| `fingerprint_sha256` | fingerprint | 是 | 证书指纹 |
+| `certificate_type` | const `user` | 是 | 用户证书 |
+| `certificate_purpose` | enum | 否 | `STANDARD` / `BREAK_GLASS_CACHE` |
+| `issued_at` | timestamp | 是 | 签发时间 |
+| `extensions` | object | 否 | 策略收紧后的最终扩展 |
+
+---
+
+## 6. 待审批 `PendingApproval`
+
+`GET /v1/approvals/pending` 列表项。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `request_id` | `Uuid` | 是 | 申请单 |
+| `revision` | integer | 是 | 决策时必须回传 |
+| `status` | const `PENDING` | 是 | 仅待审批 |
+| `created_at` | timestamp | 是 | 创建时间 |
+| `expires_at` | timestamp | 是 | 审批截止 |
+| `requested_ttl_seconds` | integer | 是 | 请求 TTL |
+| `certificate_purpose` | enum | 是 | `STANDARD` / `BREAK_GLASS_CACHE` |
+| `effective_ttl_seconds` | integer | 否 | 策略裁剪后 TTL（60–604800；缓存证书可到 7 天） |
+| `connection_mode` | enum | 是 | 直连/跳板 |
+| `initiator` | `DeviceRef` | 是 | 发起方 |
+| `target` | `DeviceRef` | 是 | 目标 |
+| `transport_hop` | `DeviceRef`/null | 条件 | 跳板场景必须为对象 |
+| `initiator_account` | string | 否 | 发起方账号 |
+| `app_context` | string | 是 | 应用上下文 |
+| `app_context_source` | enum | 是 | 来源 |
+| `principals` | array<`Principal`> | 是 | 目标账号 |
+| `public_key` | object | 是 | `algorithm`、`fingerprint_sha256`、可选 `comment`；**不含完整公钥** |
+| `risk` | object | 是 | `level` + `flags[]` |
+| `attestation_verified` | boolean | 是 | 断言验证结果 |
+| `policy_id` | string | 否 | 策略 ID |
+| `policy_reasons` | array<string> | 否 | 策略原因 |
+| `remembered_authorization` | object | 否 | `matched` + 可选 `scope`；本地提示，不改变 TTL |
+
+`risk.flags` 取值：`APP_CONTEXT_UNAVAILABLE`、`UNKNOWN_APP_CONTEXT`、`FIRST_SEEN_TARGET`、`SOURCE_IP_MISMATCH`、`TTL_ABOVE_POLICY_DEFAULT`、`ATTESTATION_MISSING`、`PUBLIC_KEY_REUSED`、`UNUSUAL_TIME_OF_DAY`。
+
+列表包装：`items[]`、`next_cursor`（null 表示结束）、`server_time`、`poll_after_seconds`。
+
+---
+
+## 7. 审批决策 `ApprovalDecisionRequest`
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `decision` | `APPROVE`/`DENY` | 是 | — | 人工决策 |
+| `expected_revision` | integer | 是 | ≥0 | 乐观锁；不匹配返回 409 |
+| `reason` | string | 条件 | `DENY` 必填，≤1024 | 审批理由 |
+| `approver` | `ApproverIdentity` | 是 | 见下 | 审批人身份与认证证据 |
+| `remembered_authorization` | object | 否 | `enabled` 必填；`scope`、`ttl_seconds` | **仅审计**，CA 不得据此绕过审批或延长证书 |
+
+`ApproverIdentity`：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `account` | string | 是 | 域/本地账号 |
+| `device_uuid` | `Uuid` | 是 | 审批端设备 UUID |
+| `hostname` | `Hostname` | 是 | 审批端主机名 |
+| `ip` | `IpAddress` | 是 | 审批端 IP |
+| `auth_method` | enum | 是 | `WINDOWS_HELLO`/`FIDO2`/`TPM`/`PASSWORD`/`SSO` |
+| `authenticated_at` | timestamp | 是 | 认证时间 |
+| `assertion` | string(base64) | 否 | Windows Hello/WebAuthn 断言，绑定 request_id 与 revision |
+
+决策响应：`request_id`、`status`（`APPROVED`/`DENIED`/`ISSUED`）、`revision`、`decided_at`、`decided_by`、`certificate_ready`、可选 `poll_after_seconds`。
+
+---
+
+## 8. CA 公钥 bundle
+
+`GET /v1/ca/public-keys`。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `schema_version` | const `"1.0"` | 是 | schema 版本 |
+| `bundle_version` | integer | 是 | 单调递增；作为 ETag |
+| `generated_at` | timestamp | 是 | 生成时间 |
+| `refresh_after_seconds` | integer | 是 | 30–3600；客户端加 ±20% 抖动 |
+| `keys` | array<`CAPublicKey`> | 是 | 至少 1 个，且至少一个 `ACTIVE` |
+| `revocation` | object/null | 否 | KRL 指针 |
+
+`CAPublicKey`：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `key_id` | string | 是 | 稳定标识 |
+| `algorithm` | enum | 是 | `ssh-ed25519`/`ecdsa-sha2-nistp256`/`sk-ssh-ed25519@openssh.com` |
+| `public_key` | `PublicKey` | 是 | 单行 OpenSSH 公钥 |
+| `fingerprint_sha256` | fingerprint | 是 | 去重键 |
+| `status` | enum | 是 | `ACTIVE`/`DEPRECATED`/`REVOKED` |
+| `not_before` | timestamp | 是 | 信任起始 |
+| `not_after` | timestamp/null | 是（可 null） | 密钥计划到期 |
+| `grace_period_ends_at` | timestamp/null | 条件 | `DEPRECATED` 必填；宽限期结束即移除 |
+| `deprecated_at` | timestamp/null | 条件 | `DEPRECATED` 必填 |
+| `revoked_at` | timestamp/null | 条件 | `REVOKED` 必填 |
+| `revocation_reason` | string/null | 条件 | `REVOKED` 必填 |
+| `replaced_by_key_id` | string/null | 条件 | `DEPRECATED` 必填 |
+
+状态动作：
+
+| status | 验签 | 新签发 | CLI 动作 |
+|---|---|---|---|
+| `ACTIVE` | 是 | 是 | 保留 |
+| `DEPRECATED` | 是（至宽限期） | 否 | 保留至 `grace_period_ends_at` |
+| `REVOKED` | 否 | 否 | 立即移除 + 拉取 KRL |
+
+`revocation` 字段：`krl_available`、`krl_url`（固定 `/v1/revocations/krl`）、`krl_version`、`krl_generated_at`、`krl_refresh_after_seconds`。
+
+KRL 响应为 `application/octet-stream`，头：`ETag`、`X-KRL-Version`、`X-KRL-Generated-At`；`304` 表示无需更新。
+
+---
+
+## 9. 错误 `Problem`
+
+RFC 9457 `application/problem+json`。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `type` | uri-reference | 是 | 错误类型 URI，默认 `about:blank` |
+| `title` | string | 是 | 简短标题 |
+| `status` | integer | 是 | HTTP 状态码 |
+| `detail` | string | 否 | 人类可读说明 |
+| `instance` | uri-reference | 否 | 本次错误实例 |
+| `code` | enum | 是 | 稳定机器码 |
+| `request_id` | string | 是 | 关联 ID |
+| `retry_after_seconds` | integer | 否 | 建议重试 |
+| `errors` | array | 否 | `field`/`code`/`message` |
+
+`code` 取值：`UNAUTHENTICATED`、`FORBIDDEN`、`DEVICE_MISMATCH`、`VALIDATION_FAILED`、`PRINCIPAL_INVALID`、`PUBLIC_KEY_INVALID`、`TTL_OUT_OF_POLICY`、`IDEMPOTENCY_CONFLICT`、`REQUEST_NOT_FOUND`、`REQUEST_EXPIRED`、`REVISION_CONFLICT`、`APPROVAL_ALREADY_DECIDED`、`SIGNING_FAILED`、`RATE_LIMITED`、`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`。
+
+---
+
+## 10. 跨字段校验规则（服务端）
+
+| # | 规则 | 失败错误 |
+|---|---|---|
+| 1 | `Initiator_UUID`、`Target_UUID`、`TransportHop_UUID`（若存在）两两不同 | `VALIDATION_FAILED` |
+| 2 | `DIRECT` 禁止任何 `TransportHop_*` | `VALIDATION_FAILED` |
+| 3 | `VIA_TRANSPORT_HOP` 必须提供 `TransportHop_UUID/Hostname/IP` | `VALIDATION_FAILED` |
+| 4 | `App_Context_Source=UNAVAILABLE` 时 `App_Context=unknown` | `VALIDATION_FAILED` |
+| 5 | `principals` 不得为 UUID，不得含逗号/空白/换行 | `PRINCIPAL_INVALID` |
+| 6 | 公钥必须单行合法 OpenSSH 公钥，禁止私钥/PEM | `PUBLIC_KEY_INVALID` |
+| 7 | `ttl_seconds` 超出策略上限时裁剪，低于 60 拒绝 | `TTL_OUT_OF_POLICY` |
+| 8 | `public_key_fingerprint_sha256` 若提供，必须与重算值一致 | `PUBLIC_KEY_INVALID` |
+| 9 | 设备令牌 `device_uuid` 必须与 `Initiator_UUID` 或 `TransportHop_UUID` 之一匹配 | `DEVICE_MISMATCH` |
+| 10 | `DIRECT` 以观测源 IP 覆盖 `Initiator_IP`；`VIA_TRANSPORT_HOP` 以观测源 IP 校准 `TransportHop_IP` | 审计标记 `SOURCE_IP_MISMATCH` |
+| 11 | `expected_revision` 必须等于当前 revision | `REVISION_CONFLICT` |
+| 12 | `DENY` 必须提供非空 `reason` | `VALIDATION_FAILED` |
+| 13 | 已决策/已过期的申请不可再次决策 | `APPROVAL_ALREADY_DECIDED` |
+| 14 | 证书 `key_id` 必须为 `sshca:<RequestID>`；禁止设备 UUID | `INTERNAL_ERROR` |
+| 15 | bundle 必须至少包含一个 `ACTIVE` key；`DEPRECATED` 必须有宽限期 | `SERVICE_UNAVAILABLE` |
+| 16 | 相同 `Idempotency-Key` 携带不同请求体 | `IDEMPOTENCY_CONFLICT` |
+| 17 | `Subject_Type=SERVICE` 必须提供 `Subject_Owner_UUID`；HUMAN 禁止该字段 | `VALIDATION_FAILED` |
+| 18 | `Approver_Device_UUID` 必须存在、属于该 Subject、且 `approval_capable=true` | `DEVICE_MISMATCH` |
+| 19 | 只有 `WINDOWS_GUI` / `LINUX_GUI` / `ANDROID_GUI` 可列待审批和决策；`LINUX_HEADLESS` 返回 403 | `FORBIDDEN` |
+| 20 | `required_approvals=2` 需要两个不同 `Subject_UUID`，且至少一个非发起人；`SINGLE_DEVICE` 模式仅允许 1 | `VALIDATION_FAILED` |
+| 21 | 审批设备 60 天无审批或 30 天无心跳，`approval_capable` 自动置 false 并记审计 | 设备状态变更 |
+| 22 | `LocalGrant` 不跨重启；锁屏/退出/撤销后必须失效 | 客户端状态 |
+| 23 | BreakGlass 缓存证书默认 24h、最大 7d、最多 5 个 Target；超出需策略显式放宽 | `TTL_OUT_OF_POLICY` |
+| 24 | 离线且无有效缓存证书时禁止签发；不得用本地 grant 绕过 CA 在线要求 | `SERVICE_UNAVAILABLE` |
+
+---
+
+## 11. 状态机
+
+### 11.1 申请单
+
+```text
+PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
+   │                     └────sign fail──▶ FAILED
+   ├──deny──────────────▶ DENIED
+   ├──approval deadline─▶ EXPIRED
+   └──cancel────────────▶ CANCELLED
+```
+
+- 终态：`ISSUED`、`DENIED`、`EXPIRED`、`CANCELLED`、`FAILED`。
+- 只有 `ISSUED` 携带证书。
+- `revision` 每次状态变更 +1；作为 ETag 与审批乐观锁。
+
+### 11.2 CA key
+
+```text
+ACTIVE ──rotate──▶ DEPRECATED ──grace end / emergency──▶ REVOKED
+   └──────────────emergency────────────────────────────▶ REVOKED
+```
+
+- `DEPRECATED` 仍验签，但停止新签发。
+- `REVOKED` 立即停止验签，并进入 KRL。
+- 轮换四阶段与时间线见 [architecture.md](architecture.md) §7。
+
+### 11.3 连接场景判定
+
+```text
+ConnectionMode == DIRECT?
+  ├── 是：Initiator = 发起 Linux 主机，TransportHop = 无
+  └── 否：TransportHop 必填；Initiator = Windows；
+           App_Context_Source = DECLARED/PROCESS_TREE
+           或 UNAVAILABLE（App_Context=unknown，风险标记）
+```
+
+---
+
+## 12. 需求字段映射
+
+| 需求字段 | API 位置 | 审计事件字段 | 说明 |
+|---|---|---|---|
+| `RequestID` | 响应 `request_id` / 路径参数 | `RequestID` | 服务端生成 |
+| `Initiator_UUID` | `audit.Initiator_UUID` | `Initiator_UUID` | 设备 UUID |
+| `Initiator_Hostname` | `audit.Initiator_Hostname` | `Initiator_Hostname` | — |
+| `Initiator_IP` | `audit.Initiator_IP` | `Initiator_IP` | 服务端校准 |
+| `Target_UUID` | `audit.Target_UUID` | `Target_UUID` | — |
+| `Target_IP` | `audit.Target_IP` | `Target_IP` | — |
+| `App_Context` | `audit.App_Context` | `App_Context` | 如 `vscode`/`cmd` |
+| `TransportHop_IP` | `audit.TransportHop_IP` | `TransportHop_IP` | 仅跳板场景 |
+| 场景区分 | `audit.ConnectionMode` | `ConnectionMode` | `DIRECT` / `VIA_TRANSPORT_HOP` |
+| 设备 UUID 不入证书 | `principals[]` 校验 | `Principals` | Schema `not` UUID + 服务端复检 |
+
+---
+
+## 13. 设备注册与撤销
+
+### 13.1 `DeviceEnrollmentRequest`
+
+`POST /v1/devices/enroll`，使用一次性 enrollment token，不需要已有的设备证书。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `device_uuid` | `Uuid` | 是 | MDM/CMDB 预置的设备 UUID |
+| `hostname` | `Hostname` | 是 | 设备主机名 |
+| `platform` | enum | 是 | `LINUX`/`WINDOWS`/`MACOS`/`OTHER` |
+| `client_type` | enum | 是 | `WINDOWS_GUI`/`LINUX_GUI`/`LINUX_HEADLESS`/`ANDROID_GUI` |
+| `subject_uuid` | `Uuid` | 是 | 绑定的人/工作负载，必须与 token claim 一致 |
+| `subject_account` | string | 是 | UPN/服务账号名 |
+| `csr_pem` | string(PEM) | 是 | PKCS#10 CSR；私钥不离开设备 |
+| `os_version` | string | 否 | 遥测 |
+| `attestation` | `Attestation` | 否 | TPM/设备证明 |
+
+### 13.2 `DeviceEnrollmentResponse`
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `device_uuid` | `Uuid` | 设备 UUID |
+| `client_type` | enum | 注册类型 |
+| `approval_capable` | boolean | 由 CA 根据类型与策略决定，客户端不能自封 |
+| `mtls_certificate_pem` | string | 设备 mTLS 证书 |
+| `mtls_ca_chain_pem` | array<string> | CA 链 |
+| `device_token` | string | 短时设备令牌，与 mTLS 绑定 |
+| `token_expires_at` | timestamp | 令牌过期 |
+| `registered_at` | timestamp | 注册时间 |
+
+### 13.3 撤销联动
+
+`POST /v1/devices/{device_uuid}/revoke` 同时执行：
+
+- `approval_capable=false`，撤销设备令牌/mTLS；
+- 将该设备未过期证书序列号加入下一版 KRL；
+- 清理 BreakGlass 缓存证书；
+- 通知该 Subject 的其他 GUI 设备和管理员；
+- 写管理审计事件，记录 reason、操作者和受影响证书数量。
+
+---
+
+## 14. 审计批次 `AuditEventBatch`
+
+`POST /v1/audit/events`。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `batch_id` | `Uuid` | 是 | 幂等批次 ID |
+| `device_uuid` | `Uuid` | 是 | 上传设备 |
+| `sent_at` | timestamp | 是 | 发送时间 |
+| `events` | array<`AuditEvent`> | 是 | 1–500 条 |
+| `signature` | object | 是 | `algorithm`、`key_id`、`signature`、`signed_at`、`batch_hash` |
+
+响应 `AuditBatchReceipt`：`batch_id`、`accepted`、`duplicates`、`rejected[]`（`event_id`/`code`/`message`）。同一批次或事件重放不重复写入。
+
+---
+
+## 15. 离线缓存证书
+
+- `certificate_purpose=BREAK_GLASS_CACHE` 时 TTL 300–604800 秒，必须提供 `break_glass_entitlement_id`。
+- 专用应急密钥存 OS Keystore/TPM；日常临时密钥不复用。
+- 默认 24h、最大 7d、最多 5 个 Target；禁止端口/agent/X11 转发。
+- 在线每 6h 自动续期，但每 24h 要求一次再认证；CA 可随时按序列号吊销。
+- 离线激活必须本地再认证 + reason + 显式确认；恢复联网后补审计。
+- Emergency CA 作为 v1.1 可选兜底，仅在缓存过期/未覆盖目标时启用，TTL ≤ 15 分钟。

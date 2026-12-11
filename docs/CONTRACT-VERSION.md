@@ -1,0 +1,124 @@
+# 契约版本与下游接入
+
+本文件记录 SSH CA 契约仓库的冻结版本、兼容规则、类型生成命令和下游同步方式。**契约事实源是 `api/openapi.yaml` 与 `schemas/*.schema.json`**；本文与样例不能覆盖它们的定义。
+
+## 1. 当前冻结版本
+
+| 项目 | 值 |
+|---|---|
+| 契约 tag | `contract-v1.0.0` |
+| OpenAPI `info.version` | `1.0.0` |
+| 审计事件 `SchemaVersion` | `1.0` |
+| CA 公钥 bundle `schema_version` | `1.0` |
+| 冻结日期 | 2026-12-09 |
+| 路径版本 | `/v1` |
+
+冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag。
+
+## 2. 事实源与校验
+
+优先级从高到低：
+
+1. `api/openapi.yaml`：HTTP 方法、路径、认证、响应、错误码。
+2. `schemas/*.schema.json`：请求/响应/审计事件的机器可校验定义。
+3. `models/go/contracts.go`：Go 语言映射；必须与上述契约逐字段一致。
+4. `docs/data-dictionary.md`、`docs/architecture.md`、`GLOSSARY.md`：业务语义与设计说明。
+5. `schemas/examples/`：合法/反例，用于回归校验。
+
+本地校验：
+
+```bash
+python3 scripts/validate_contract.py
+python3 scripts/check_links.py
+cd models/go && gofmt -l . && go vet ./... && go test ./...
+```
+
+CI 入口：`.github/workflows/contract-ci.yml`。
+
+## 3. 兼容规则
+
+- **向后兼容（minor）**：新增可选字段、新增响应字段、新增枚举值（客户端必须能处理未知枚举并渲染为 `UNKNOWN`）、新增可选接口。升级 `contract-v1.x.y`。
+- **破坏性变更（major）**：删除或重命名字段、改变必填性/类型/含义、删除枚举值、改变认证或错误语义、改变设备 UUID 与证书边界。必须升 `/v2` 或新的 major 契约 tag。
+- **路径版本**：`/v1` 内不得删除或改义字段；`schema_version` / `SchemaVersion` / `schema_version` 独立于 tag，用于离线数据校验。
+- **审计字段命名**：HTTP 字段为 `snake_case`；`audit` 对象及审计事件保留规范 PascalCase/下划线拼写，这是唯一例外。
+- **不可变安全约束**：
+  - 设备 UUID 不得写入证书 Principal、KeyID 或 Comment。
+  - 只有 GUI 客户端可审批；`LINUX_HEADLESS` 不得拉取待审批或决策。
+  - 离线不得签发新证书；BreakGlass 只能使用预签发缓存证书。
+
+契约变更必须同步完成：
+
+1. 修改 `api/openapi.yaml`、受影响的 `schemas/*.schema.json`、`models/go/contracts.go` 与 `schemas/examples/`。
+2. 更新 `docs/data-dictionary.md`、必要时更新 `docs/architecture.md` / `GLOSSARY.md`。
+3. 运行 §2 的全部校验。
+4. 更新本文件的版本表与下游接入说明。
+5. 打新 tag，再通知 CA/Windows/Linux/Android 仓库升级。
+
+## 4. 类型生成命令
+
+下游仓库不得手写与契约不一致的 DTO。优先从 OpenAPI 生成；生成结果进入下游仓库的 `generated/` 或等价目录，并纳入下游 CI 的“重新生成无差异”检查。
+
+以下命令固定 OpenAPI Generator 版本，避免不同机器生成结果漂移。需要 Docker；在契约仓库根目录执行。输出目录按下游仓库自行调整，不要提交到本契约仓库。
+
+### 4.1 Go（CA 与 Linux daemon/CLI）
+
+```bash
+docker run --rm \
+  -u "$(id -u):$(id -g)" \
+  -v "$PWD:/local" \
+  openapitools/openapi-generator-cli:v7.10.0 generate \
+  -i /local/api/openapi.yaml \
+  -g go \
+  -o /local/.generated/go-contract \
+  --global-property=models,modelDocs=false,modelTests=false \
+  --additional-properties=packageName=contract
+```
+
+将 `.generated/go-contract` 中的模型复制/提交到下游仓库（例如 `internal/contract/`），并保留生成器版本与命令。
+
+### 4.2 C#（Windows GUI / 后续 Linux GUI）
+
+```bash
+docker run --rm \
+  -u "$(id -u):$(id -g)" \
+  -v "$PWD:/local" \
+  openapitools/openapi-generator-cli:v7.10.0 generate \
+  -i /local/api/openapi.yaml \
+  -g csharp \
+  -o /local/.generated/csharp-contract \
+  --global-property=models,modelDocs=false,modelTests=false \
+  --additional-properties=packageName=SshCa.Contract
+```
+
+生成模型放入 `bwssh`（及后续 Linux GUI）的契约项目；不要修改生成文件。字段映射以生成的 `JsonPropertyName` 为准。
+
+### 4.3 Kotlin（Android，待办）
+
+Android 客户端在 S14 前不启动，Kotlin 生成方式留待 SSH 库选型与 Android 工程确定后补齐。候选命令为同一生成器的 `-g kotlin`，但在确定包名、序列化库（kotlinx.serialization / Moshi）与 Android Keystore 边界前，不得手写一套“临时 Kotlin DTO”。见 `TODO.md`。
+
+### 4.4 生成结果校验
+
+下游 CI 应执行：
+
+```bash
+# 重新生成到临时目录后与已提交文件比较；无差异才通过。
+# 具体路径按下游仓库约定替换。
+diff -ru generated/ .generated/...
+```
+
+## 5. 下游接入步骤
+
+1. 从本契约仓库检出 `contract-v1.0.0` tag。
+2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
+3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
+4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
+5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
+6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
+
+## 6. 已知边界
+
+- 本仓库不实现 CA 服务或任何客户端；只提供契约、文档、样例和 Go 模型。
+- 冻结前已移除旧 `Forwarder` 命名：`Attestation.signer` 使用 `TRANSPORT_HOP_AGENT`，契约中不得再出现 `FORWARDER_AGENT`。
+- OpenAPI Generator 对 OpenAPI 3.1 / JSON Schema 2020-12 的支持以固定版本为准；若下游工具链暂不支持条件 Schema，条件规则仍由独立 JSON Schema 与服务端校验执行，不得删除约束语义。
+- OpenAPI Generator `v7.10.0` 尚未识别 OpenAPI 3.1 的 `type: mutualTLS`，生成模型时会打印 `Unknown type 'mutualTLS'` 日志，但命令退出码为 0 且模型文件正常生成。这是生成器限制，不代表契约错误；不得为了消除该日志而把 mTLS 安全方案改成语义错误的 `http`/`oauth2`。
+- 当前 Go 模型为契约映射与文档用途；下游若使用生成类型，以生成结果为准，但仍须通过同一契约校验。
