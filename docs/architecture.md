@@ -502,7 +502,7 @@ CLI 收敛要求：按 `fingerprint_sha256` 去重；原子写入；保留至少
 
 ### 5.5 KRL：`GET /v1/revocations/krl`
 
-返回 `application/octet-stream`（OpenSSH KRL 二进制），响应头包含 `ETag`、`X-KRL-Version`、`X-KRL-Generated-At`；`304` 表示无需更新。KRL 用于紧急吊销，不能因“证书只有 5~15 分钟”而省略。
+返回 `application/octet-stream`（OpenSSH KRL 二进制），响应头包含 `ETag`、`X-KRL-Version`、`X-KRL-Generated-At`；`304` 表示无需更新。KRL 用于紧急吊销，不能因“证书只有 5~60 分钟”而省略。
 
 ---
 
@@ -558,7 +558,7 @@ SSH 证书的 Principal 是**授权主体**（目标账号），不是设备身�
 | 阶段 | CA 状态 | 目标机信任集 | 签发源 | 持续条件 |
 |---|---|---|---|---|
 | 1. 并行信任 | 新 key `ACTIVE`，旧 key `ACTIVE` | 同时包含新旧 | 旧 key | 全量节点已拉取并 reload |
-| 2. 切换签发 | 新 `ACTIVE`，旧 `DEPRECATED` | 同时包含新旧 | 新 key | 旧证书自然过期（5~15 min） |
+| 2. 切换签发 | 新 `ACTIVE`，旧 `DEPRECATED` | 同时包含新旧 | 新 key | 旧证书自然过期（5~60 min） |
 | 3. 自然过期 | 新 `ACTIVE`，旧 `DEPRECATED` | 同时包含新旧 | 新 key | 超过旧证书最大 TTL + 时钟偏移 |
 | 4. 收缩信任 | 新 `ACTIVE`，旧 `REVOKED` | 仅新 key | 新 key | CLI 拉取后立即移除旧 key 并 reload |
 
