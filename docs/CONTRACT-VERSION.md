@@ -6,8 +6,8 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.1.0` |
-| OpenAPI `info.version` | `1.1.0` |
+| 契约 tag | `contract-v1.1.1` |
+| OpenAPI `info.version` | `1.1.1` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
 | 冻结日期 | 2026-12-11 |
@@ -108,14 +108,19 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.1.0` tag。
+1. 从本契约仓库检出 `contract-v1.1.1` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. v1.1.0 变更摘要
+## 6. v1.1.1 变更摘要
+
+- 修正 OpenAPI TTL prose：STANDARD 默认 300s、最大 3600s（Schema 已是该值）。
+
+### v1.1.0
+
 
 - 新增可选 `local_grant` 对象：绑定设备、进程、Target、Principal、公钥指纹、有效期和设备签名。
 - 新增审计 IP 校准字段：`Declared_Initiator_IP`、`Declared_TransportHop_IP`、`Observed_Source_IP`、`Effective_Public_IP`、`IP_Resolution`、`IP_Classes`。
