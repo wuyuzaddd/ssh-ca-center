@@ -36,7 +36,7 @@
 | `certificate_purpose` | enum | 否 | `STANDARD`（默认）/`BREAK_GLASS_CACHE` | 标准短时效证书或预签发离线缓存证书 |
 | `break_glass_entitlement_id` | string | 条件 | `BREAK_GLASS_CACHE` 必填 | 限时应急授权 ID |
 | `public_key_fingerprint_sha256` | `Sha256Fingerprint` | 否 | 服务端必须重算并比对 | 供审批 UI 展示；不一致返回 422 |
-| `ttl_seconds` | integer | 是 | STANDARD 60–3600；BREAK_GLASS_CACHE 300–604800 | 期望有效期；标准证书默认上限 900s，缓存证书默认 24h、最大 7d |
+| `ttl_seconds` | integer | 是 | STANDARD 60–3600；BREAK_GLASS_CACHE 300–604800 | 期望有效期；标准证书默认 300s、最大 3600s；缓存证书默认 24h、最大 7d。此条以 JSON Schema 为准 |
 | `principals` | array<`Principal`> | 是 | 1–16，唯一 | 目标 SSH 账号；禁止 UUID |
 | `audit` | `AuditContext` | 是 | 见 §3 | 审计元数据；不可信输入 |
 | `certificate_options` | `CertificateOptions` | 否 | 见 §2.1 | 请求的 OpenSSH 扩展/关键选项 |
@@ -129,6 +129,12 @@ CA 可将选项进一步收紧；最终生效值以签发响应 `extensions` 为
 - 若指定设备在 `approval_fallback_at` 前未处理，按策略向该 Subject 的其他 GUI 设备开放；默认 15 秒。
 - 审批设备 60 天无审批动作，或 30 天无心跳，自动撤销 `approval_capable`；需 CA 管理员或另一台已认证 GUI 重新指定。
 - `Approver_Device_UUID`、`last_approval_at`、`last_seen_at`、`approval_revoked_at` 进入设备注册表与审计。
+
+审批设备归属分两层：
+
+- **每次审批**：该次审批的 Approver Device 必须属于**该次审批的认证 Subject**，且 `approval_capable=true`。
+- **主审批路由**：请求里的 `Approver_Device_UUID` 是主审批目标，默认属于 Initiator Subject 或其 owner；跨 Subject 指派必须由策略显式允许。
+- **双人审批**：第二审批人必须是不同 Subject，其设备属于第二审批人的 Subject，并通过审批角色/eligibility 检查；不能要求第二审批设备属于请求 Subject。
 
 ### 3.2 本地授权与自动签发
 
@@ -395,7 +401,7 @@ RFC 9457 `application/problem+json`。
 | 7 | `ttl_seconds` 超出策略上限时裁剪，低于 60 拒绝 | `TTL_OUT_OF_POLICY` |
 | 8 | `public_key_fingerprint_sha256` 若提供，必须与重算值一致 | `PUBLIC_KEY_INVALID` |
 | 9 | 设备令牌 `device_uuid` 必须与 `Initiator_UUID` 或 `TransportHop_UUID` 之一匹配 | `DEVICE_MISMATCH` |
-| 10 | `DIRECT` 以观测源 IP 覆盖 `Initiator_IP`；`VIA_TRANSPORT_HOP` 以观测源 IP 校准 `TransportHop_IP` | 审计标记 `SOURCE_IP_MISMATCH` |
+| 10 | 按 §3.5 保留声明/观测/有效公网三值；私网+公网、VPN 公网冲突等按规则判定；无法判定标记 `SOURCE_IP_MISMATCH` + `IP_AMBIGUOUS` | 审计 `IP_Resolution` |
 | 11 | `expected_revision` 必须等于当前 revision | `REVISION_CONFLICT` |
 | 12 | `DENY` 必须提供非空 `reason` | `VALIDATION_FAILED` |
 | 13 | 已决策/已过期的申请不可再次决策 | `APPROVAL_ALREADY_DECIDED` |
@@ -403,7 +409,8 @@ RFC 9457 `application/problem+json`。
 | 15 | bundle 必须至少包含一个 `ACTIVE` key；`DEPRECATED` 必须有宽限期 | `SERVICE_UNAVAILABLE` |
 | 16 | 相同 `Idempotency-Key` 携带不同请求体 | `IDEMPOTENCY_CONFLICT` |
 | 17 | `Subject_Type=SERVICE` 必须提供 `Subject_Owner_UUID`；HUMAN 禁止该字段 | `VALIDATION_FAILED` |
-| 18 | `Approver_Device_UUID` 必须存在、属于该 Subject、且 `approval_capable=true` | `DEVICE_MISMATCH` |
+| 18a | 每次审批的 Approver Device 必须属于该次审批的认证 Subject，且 `approval_capable=true` | `DEVICE_MISMATCH` |
+| 18b | 请求的 `Approver_Device_UUID` 是主审批路由目标，默认属于 Initiator Subject/owner；跨 Subject 指派需策略允许 | `FORBIDDEN` |
 | 19 | 只有 `WINDOWS_GUI` / `LINUX_GUI` / `ANDROID_GUI` 可列待审批和决策；`LINUX_HEADLESS` 返回 403 | `FORBIDDEN` |
 | 20 | `required_approvals=2` 需要两个不同 `Subject_UUID`，且至少一个非发起人；`SINGLE_DEVICE` 模式仅允许 1 | `VALIDATION_FAILED` |
 | 21 | 审批设备 60 天无审批或 30 天无心跳，`approval_capable` 自动置 false 并记审计 | 设备状态变更 |
@@ -536,3 +543,30 @@ ConnectionMode == DIRECT?
 - 在线每 6h 自动续期，但每 24h 要求一次再认证；CA 可随时按序列号吊销。
 - 离线激活必须本地再认证 + reason + 显式确认；恢复联网后补审计。
 - Emergency CA 作为 v1.1 可选兜底，仅在缓存过期/未覆盖目标时启用，TTL ≤ 15 分钟。
+
+### 3.5 IP 校准与有效公网 IP
+
+客户端声明的 IP、CA 观测的传输源 IP 不能互相覆盖后只留一个。审计应保留：
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `Declared_Initiator_IP` | `IpAddress` | 客户端声明的 Initiator IP |
+| `Declared_TransportHop_IP` | `IpAddress` | 客户端声明的 TransportHop IP（仅跳板） |
+| `Observed_Source_IP` | `IpAddress` | CA/可信代理实际看到的传输源 IP |
+| `Effective_Public_IP` | `IpAddress` | 审计最终采用的公网 IP |
+| `IP_Resolution` | enum | `MATCH` / `OBSERVED_PUBLIC_OVER_PRIVATE` / `DECLARED_PUBLIC_OVER_OBSERVED_PRIVATE` / `VPN_EGRESS_RESOLVED` / `AMBIGUOUS` / `DECLARED_ONLY` |
+| `Declared_IP_Class` | enum | `PRIVATE` / `PUBLIC` / `VPN` / `UNKNOWN` |
+| `Observed_IP_Class` | enum | `PRIVATE` / `PUBLIC` / `VPN` / `UNKNOWN` |
+
+判定顺序（对同一个端点）：
+
+1. 声明私网、观测公网 → `Effective_Public_IP = Observed_Source_IP`，`OBSERVED_PUBLIC_OVER_PRIVATE`。
+2. 声明公网、观测私网 → `Effective_Public_IP = Declared_IP`，`DECLARED_PUBLIC_OVER_OBSERVED_PRIVATE`。
+3. 两者都是公网且相同 → `MATCH`。
+4. 两者都是公网但不同：
+   - 按已知 VPN 出口网段、ASN、代理元数据进行 VPN 分类；
+   - 若一方是 VPN 出口，另一方是真公网，采用真公网，`VPN_EGRESS_RESOLVED`；
+   - 若无法判断，保留两个值，`AMBIGUOUS`，标记 `SOURCE_IP_MISMATCH` + `IP_AMBIGUOUS`，提高风险等级；
+   - 默认倾向：若服务器观测值被识别为 VPN，则采用客户端声明的公网 IP。
+5. `VIA_TRANSPORT_HOP` 只对 TransportHop 端点应用该规则；服务器观测源 IP 校准 `TransportHop_IP`，不要把它与 Windows 的 `Initiator_IP` 直接比较。
+6. 审计同时保留声明值、观测值、有效值和判定原因；`Effective_Public_IP` 不得覆盖原始字段。

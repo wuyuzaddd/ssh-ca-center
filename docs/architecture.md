@@ -21,7 +21,7 @@
 | 本地免审批 | `LocalGrant` 作用域为设备+进程+目标+Principal+公钥指纹，1–1440 分钟，默认 15，锁屏/退出/重启清除 |
 | 离线能力 | 离线不得签发新证书；仅可使用未过期证书；BreakGlass 使用预签发缓存证书（专用密钥，默认 24h、最大 7d、最多 5 目标） |
 | Emergency CA | v1.1 可选，仅在缓存过期/未覆盖时启用；离线私钥 + 双人物理授权，TTL ≤ 15 分钟 |
-| 时间参数 | 证书默认 5 分钟、最大 15 分钟；审批窗口 2 分钟；可策略覆盖 |
+| 时间参数 | 证书默认 5 分钟、最大 1 小时（以 Schema 为准）；审批窗口 2 分钟；可策略覆盖 |
 | 策略 | `PolicyProvider` 接口；内置 YAML 默认，OPA 可选运行时，IdP/CMDB 提供属性；失败 fail-closed |
 | 签名后端 | 开发用文件/ssh-agent；生产首选 OpenBao Transit；保留 GCP KMS；PKCS#11 后续 |
 | 审计 | CA 为授权/签发事实源，目标机 sshd 记录真实连接；桌面审计批量上传；默认本地 30 天、CA 热存 1 年、WORM 7 年 |
@@ -317,7 +317,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 
 服务端规则（非路由实现）：
 
-- `ttl_seconds` 由策略裁剪，不超过策略上限（默认 900s）；证书 `not_before = now - 30s` 以吸收时钟偏移。
+- `ttl_seconds` 由策略裁剪，标准证书最大 3600s（以 Schema 为准），默认 300s；证书 `not_before = now - 30s` 以吸收时钟偏移。
 - `principals` 只接受账号名，**禁止 UUID**；服务端额外做“非 UUID / 非空 / 无逗号换行”校验。
 - `RequestID` 由服务端生成，作为证书 KeyID 的命名空间，例如 `sshca:<request_id>`。
 - `audit` 为不可信输入：`Initiator_IP`/`TransportHop_IP` 在直连/跳板场景分别以服务端观测源 IP 校准；跨主机字段依赖 `attestation` 与设备令牌。
@@ -529,7 +529,7 @@ SSH 证书的 Principal 是**授权主体**（目标账号），不是设备身�
 审计元数据由客户端上报，天然不可全信，契约分三层处理：
 
 1. **传输身份**：mTLS + 设备令牌绑定 `device_uuid`；
-2. **网络事实**：CA 以观测到的源 IP 覆盖/校准 `Initiator_IP` 或 `TransportHop_IP`；
+2. **网络事实**：CA 保留声明 IP、观测源 IP、`Effective_Public_IP` 与 `IP_Resolution`，按私网/公网/VPN 规则校准；不能只覆盖后丢弃原始值；
 3. **跨主机声明**：Windows → 无头 CLI 的应用上下文通过 `Attestation`（签名 + nonce + payload hash）携带；无法验证时降级为 `UNAVAILABLE` 并打风险标记，而不是伪造一个应用名。
 
 ### 6.4 状态、幂等与并发
