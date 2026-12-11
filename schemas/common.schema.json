@@ -112,6 +112,22 @@
       "type": "string",
       "enum": ["LOW", "MEDIUM", "HIGH", "CRITICAL"]
     },
+    "IPResolution": {
+      "type": "string",
+      "description": "How the audit IP was reconciled between client-declared and server-observed values.",
+      "enum": [
+        "MATCH",
+        "OBSERVED_PUBLIC_OVER_PRIVATE",
+        "DECLARED_PUBLIC_OVER_OBSERVED_PRIVATE",
+        "VPN_EGRESS_RESOLVED",
+        "AMBIGUOUS",
+        "DECLARED_ONLY"
+      ]
+    },
+    "IPClass": {
+      "type": "string",
+      "enum": ["PRIVATE", "PUBLIC", "VPN", "UNKNOWN"]
+    },
     "RiskFlag": {
       "type": "string",
       "description": "Machine-readable risk indicators rendered by bwssh.",
