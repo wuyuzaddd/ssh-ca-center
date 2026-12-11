@@ -27,7 +27,7 @@
         "authenticated_at": { "$ref": "./common.schema.json#/$defs/Timestamp" },
         "assertion": {
           "type": "string",
-          "description": "Optional base64 WebAuthn / Windows Hello assertion bound to the request_id and expected_revision.",
+          "description": "Optional base64 WebAuthn / Windows Hello assertion bound to request_id + expected_revision + decision.",
           "contentEncoding": "base64",
           "minLength": 16,
           "maxLength": 32768
