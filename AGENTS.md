@@ -23,4 +23,5 @@ Single-context: `GLOSSARY.md` at the root and `docs/adr/` for decisions. See `do
 - **Contract changes**: only T01 may change OpenAPI/JSON Schema/Go types. Bump the contract version/tag and update samples, docs and downstream sync notes in the same change.
 - **Never commit**: secrets, private keys, `.scratch/`, generated binaries, local DB dumps, `__pycache__`, or `.env` files.
 - **Scope**: one ticket per session; unrelated discoveries go to `TODO.md` or a new issue, not into the current commit.
+- **Prompt docs stay local**: do not commit execution prompt documents (`docs/*-prompts.md`, `docs/prompts/`). GitHub issues must be self-contained; local prompts are working aids only.
 - **Remote**: `origin` is `wuyuzaddd/ssh-ca-center` for this repo; CA/client code lives in their own repos and must not be mixed into the contract repo.
