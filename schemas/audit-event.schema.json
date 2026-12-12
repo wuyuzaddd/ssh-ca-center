@@ -53,7 +53,7 @@
     "Subject_Type": { "$ref": "./common.schema.json#/$defs/SubjectType" },
     "Subject_Owner_UUID": { "$ref": "./common.schema.json#/$defs/Uuid" },
     "Approver_Device_UUID": {
-      "description": "GUI device that received/decided the approval. Omit for auto-approved/no-human paths.",
+      "description": "GUI device that received/decided the approval. The CA always populates this for APPROVAL_GRANTED and APPROVAL_DENIED, including LOCAL_GRANT auto-sign; the schema requires it only for APPROVAL_ROUTING_DENIED. Omit only for events with no approval attempt.",
       "$ref": "./common.schema.json#/$defs/Uuid"
     },
     "Initiator_UUID": { "$ref": "./common.schema.json#/$defs/Uuid" },

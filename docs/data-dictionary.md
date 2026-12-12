@@ -107,7 +107,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `Subject_Account` | string | 是 | ≤256 | UPN、sAMAccountName、服务账号名或 CA 本地账号 |
 | `Subject_Type` | enum | 是 | `HUMAN` / `SERVICE` | 人类或工作负载 |
 | `Subject_Owner_UUID` | `Uuid` | 条件 | `SERVICE` 必填，`HUMAN` 禁止 | 服务账号的责任人 |
-| `Approver_Device_UUID` | `Uuid` | 否 | 必须是 `approval_capable=true` 的 GUI 设备；`APPROVAL_ROUTING_DENIED` 必填 | 指定审批设备；缺省由策略解析 |
+| `Approver_Device_UUID` | `Uuid` | 否 | 必须是 `approval_capable=true` 的 GUI 设备；schema 仅对 `APPROVAL_ROUTING_DENIED` 必填；CA 对 `APPROVAL_GRANTED`/`APPROVAL_DENIED`（含 LOCAL_GRANT auto-sign）始终填充 | 指定审批设备；缺省由策略解析 |
 | `Initiator_UUID` | `Uuid` | 是 | 与 Target/TransportHop 两两不同 | 实际提交申请的设备；跳板场景为 Windows GUI |
 | `Initiator_Hostname` | `Hostname` | 是 | — | 发起方主机名 |
 | `Initiator_IP` | `IpAddress` | 是 | 服务端校准 | 发起方 IP；跳板场景为声明值 |
