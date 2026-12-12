@@ -179,14 +179,15 @@ const (
 type EventType string
 
 const (
-	EventTypeRequestReceived    EventType = "REQUEST_RECEIVED"
-	EventTypeApprovalGranted    EventType = "APPROVAL_GRANTED"
-	EventTypeApprovalDenied     EventType = "APPROVAL_DENIED"
-	EventTypeCertificateIssued  EventType = "CERTIFICATE_ISSUED"
-	EventTypeIssuanceFailed     EventType = "ISSUANCE_FAILED"
-	EventTypeRequestExpired     EventType = "REQUEST_EXPIRED"
-	EventTypeRequestCancelled   EventType = "REQUEST_CANCELLED"
-	EventTypeCertificateRevoked EventType = "CERTIFICATE_REVOKED"
+	EventTypeRequestReceived       EventType = "REQUEST_RECEIVED"
+	EventTypeApprovalGranted       EventType = "APPROVAL_GRANTED"
+	EventTypeApprovalDenied        EventType = "APPROVAL_DENIED"
+	EventTypeApprovalRoutingDenied EventType = "APPROVAL_ROUTING_DENIED"
+	EventTypeCertificateIssued     EventType = "CERTIFICATE_ISSUED"
+	EventTypeIssuanceFailed        EventType = "ISSUANCE_FAILED"
+	EventTypeRequestExpired        EventType = "REQUEST_EXPIRED"
+	EventTypeRequestCancelled      EventType = "REQUEST_CANCELLED"
+	EventTypeCertificateRevoked    EventType = "CERTIFICATE_REVOKED"
 )
 
 // ---------------------------------------------------------------- common ----
@@ -361,7 +362,9 @@ type AuditEvent struct {
 	ApproverAccount         string     `json:"Approver_Account,omitempty"`
 	ApprovalMethod          AuthMethod `json:"Approval_Method,omitempty"`
 	ApprovedAt              *time.Time `json:"ApprovedAt,omitempty"`
+	AttemptedAt             *time.Time `json:"AttemptedAt,omitempty"`
 	DecisionReason          string     `json:"Decision_Reason,omitempty"`
+	RoutingDenialReason     *string    `json:"Routing_Denial_Reason,omitempty"`
 	RememberedAuthorization *bool      `json:"Remembered_Authorization,omitempty"`
 
 	PolicyID       string         `json:"Policy_ID,omitempty"`

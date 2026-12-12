@@ -37,6 +37,7 @@
         "REQUEST_RECEIVED",
         "APPROVAL_GRANTED",
         "APPROVAL_DENIED",
+        "APPROVAL_ROUTING_DENIED",
         "CERTIFICATE_ISSUED",
         "ISSUANCE_FAILED",
         "REQUEST_EXPIRED",
@@ -131,7 +132,17 @@
     "Approver_Account": { "type": "string", "maxLength": 256 },
     "Approval_Method": { "$ref": "./common.schema.json#/$defs/AuthMethod" },
     "ApprovedAt": { "$ref": "./common.schema.json#/$defs/Timestamp" },
+    "AttemptedAt": {
+      "description": "Time the approver attempted an approval action that routing/eligibility rejected. Used by APPROVAL_ROUTING_DENIED; distinct from ApprovedAt, which records an accepted human decision.",
+      "$ref": "./common.schema.json#/$defs/Timestamp"
+    },
     "Decision_Reason": { "type": "string", "maxLength": 1024 },
+    "Routing_Denial_Reason": {
+      "description": "Stable machine code for the routing/eligibility denial, never prose (for example APPROVER_ROUTING_DENIED). Used by APPROVAL_ROUTING_DENIED instead of Decision_Reason; diagnostic prose belongs in service logs.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 256
+    },
     "Remembered_Authorization": {
       "type": "boolean",
       "description": "Whether bwssh chose to remember this approval locally. Audit-only; it never changes certificate TTL or CA policy."
@@ -227,6 +238,22 @@
       },
       "then": {
         "required": ["Approver_UUID", "Approver_Account", "Approval_Method", "ApprovedAt"]
+      }
+    },
+    {
+      "if": {
+        "required": ["EventType"],
+        "properties": { "EventType": { "const": "APPROVAL_ROUTING_DENIED" } }
+      },
+      "then": {
+        "required": [
+          "Approver_UUID",
+          "Approver_Account",
+          "Approver_Device_UUID",
+          "Approval_Method",
+          "AttemptedAt",
+          "Routing_Denial_Reason"
+        ]
       }
     }
   ]

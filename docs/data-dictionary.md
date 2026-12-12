@@ -196,6 +196,12 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 
 落库/WORM/SIEM 的不可变记录。除 §3 全部字段外：
 
+`APPROVAL_ROUTING_DENIED` 记录 **decide-time 的审批路由/eligibility 拒绝**：认证审批人尝试决策，但其设备/Subject、fallback 窗口或第二审批人路由不满足 §3.1 与 §10 rule 18a/18b/20。它不是一次审批决策：
+
+- 不改变申请状态（申请仍为 `PENDING`），不得复用 `APPROVAL_DENIED` 冒充人工拒绝。
+- 不复用 `ApprovedAt` / `Decision_Reason`；尝试时间写入 `AttemptedAt`，拒绝原因写入稳定机器码 `Routing_Denial_Reason`（如 `APPROVER_ROUTING_DENIED`），prose 只进服务日志。
+- 发射范围：仅 decide-time 每次 attempt 一条；pending list 拒绝只写结构化日志，不发审计事件（避免逐行 hash-chain 增长与请求枚举）。
+
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
 | `SchemaVersion` | const `"1.0"` | 是 | 审计 schema 版本 |
@@ -224,8 +230,10 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `Approver_UUID` | `Uuid` | 条件 | 审批事件必填 |
 | `Approver_Account` | string | 条件 | 审批事件必填 |
 | `Approval_Method` | enum | 条件 | 审批事件必填 |
-| `ApprovedAt` | timestamp | 条件 | 审批事件必填 |
-| `Decision_Reason` | string | 否 | 审批理由，≤1024 |
+| `ApprovedAt` | timestamp | 条件 | 人工决策（`APPROVAL_GRANTED`/`APPROVAL_DENIED`）必填；`APPROVAL_ROUTING_DENIED` 不得使用 |
+| `AttemptedAt` | timestamp | 条件 | `APPROVAL_ROUTING_DENIED` 必填；审批尝试时间，不得用 `ApprovedAt` 代替 |
+| `Decision_Reason` | string | 否 | 人工决策理由，≤1024；路由拒绝原因使用 `Routing_Denial_Reason` |
+| `Routing_Denial_Reason` | string | 条件 | `APPROVAL_ROUTING_DENIED` 必填；稳定机器码，≤256，不得写 prose |
 | `Remembered_Authorization` | boolean | 否 | bwssh 本地记忆选择；仅审计 |
 | `Policy_ID` | string | 否 | 命中的策略 ID |
 | `Policy_Decision` | `ALLOW`/`DENY` | 否 | 策略结论 |
@@ -243,6 +251,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `REQUEST_RECEIVED` | 申请创建、进入 Pending |
 | `APPROVAL_GRANTED` | 人工批准 |
 | `APPROVAL_DENIED` | 人工拒绝 |
+| `APPROVAL_ROUTING_DENIED` | decide-time 审批路由/eligibility 拒绝（不改变申请状态） |
 | `CERTIFICATE_ISSUED` | KMS 签名成功、证书落库 |
 | `ISSUANCE_FAILED` | 签名/策略失败 |
 | `REQUEST_EXPIRED` | 超过审批截止时间 |

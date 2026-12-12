@@ -29,6 +29,7 @@ CASES = [
     ("certificate-request.schema.json", "certificate-request.transport-hop.json"),
     ("certificate-request.schema.json", "certificate-request.direct.json"),
     ("audit-event.schema.json", "audit-event.issued.json"),
+    ("audit-event.schema.json", "audit-event.routing-denied.json"),
     ("ca-public-key.schema.json", "ca-public-key-bundle.json"),
     ("approval-decision.schema.json", "approval-decision.json"),
     ("certificate-status.schema.json", "certificate-status.issued.json"),
