@@ -107,7 +107,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `Subject_Account` | string | 是 | ≤256 | UPN、sAMAccountName、服务账号名或 CA 本地账号 |
 | `Subject_Type` | enum | 是 | `HUMAN` / `SERVICE` | 人类或工作负载 |
 | `Subject_Owner_UUID` | `Uuid` | 条件 | `SERVICE` 必填，`HUMAN` 禁止 | 服务账号的责任人 |
-| `Approver_Device_UUID` | `Uuid` | 否 | 必须是 `approval_capable=true` 的 GUI 设备 | 指定审批设备；缺省由策略解析 |
+| `Approver_Device_UUID` | `Uuid` | 否 | 必须是 `approval_capable=true` 的 GUI 设备；`APPROVAL_ROUTING_DENIED` 必填 | 指定审批设备；缺省由策略解析 |
 | `Initiator_UUID` | `Uuid` | 是 | 与 Target/TransportHop 两两不同 | 实际提交申请的设备；跳板场景为 Windows GUI |
 | `Initiator_Hostname` | `Hostname` | 是 | — | 发起方主机名 |
 | `Initiator_IP` | `IpAddress` | 是 | 服务端校准 | 发起方 IP；跳板场景为声明值 |
@@ -233,7 +233,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `ApprovedAt` | timestamp | 条件 | 人工决策（`APPROVAL_GRANTED`/`APPROVAL_DENIED`）必填；`APPROVAL_ROUTING_DENIED` 不得使用 |
 | `AttemptedAt` | timestamp | 条件 | `APPROVAL_ROUTING_DENIED` 必填；审批尝试时间，不得用 `ApprovedAt` 代替 |
 | `Decision_Reason` | string | 否 | 人工决策理由，≤1024；路由拒绝原因使用 `Routing_Denial_Reason` |
-| `Routing_Denial_Reason` | string | 条件 | `APPROVAL_ROUTING_DENIED` 必填；稳定机器码，≤256，不得写 prose |
+| `Routing_Denial_Reason` | string | 条件 | `APPROVAL_ROUTING_DENIED` 必填；稳定机器码 `^[A-Z][A-Z0-9_]{1,63}$`（当前 code：`APPROVER_ROUTING_DENIED`），≤64，不得写 prose |
 | `Remembered_Authorization` | boolean | 否 | bwssh 本地记忆选择；仅审计 |
 | `Policy_ID` | string | 否 | 命中的策略 ID |
 | `Policy_Decision` | `ALLOW`/`DENY` | 否 | 策略结论 |

@@ -364,7 +364,7 @@ type AuditEvent struct {
 	ApprovedAt              *time.Time `json:"ApprovedAt,omitempty"`
 	AttemptedAt             *time.Time `json:"AttemptedAt,omitempty"`
 	DecisionReason          string     `json:"Decision_Reason,omitempty"`
-	RoutingDenialReason     *string    `json:"Routing_Denial_Reason,omitempty"`
+	RoutingDenialReason     string     `json:"Routing_Denial_Reason,omitempty"`
 	RememberedAuthorization *bool      `json:"Remembered_Authorization,omitempty"`
 
 	PolicyID       string         `json:"Policy_ID,omitempty"`

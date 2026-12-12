@@ -118,7 +118,7 @@ diff -ru generated/ .generated/...
 ## 6. v1.2.0 变更摘要
 
 - `AuditEvent.EventType` 新增向后兼容枚举值 `APPROVAL_ROUTING_DENIED`：记录 decide-time 审批路由/eligibility 拒绝，不改变申请状态，不复用 `APPROVAL_DENIED`。
-- 新增全局 optional 字段 `AttemptedAt`（timestamp）与 `Routing_Denial_Reason`（string ≤256，稳定机器码）。`APPROVAL_ROUTING_DENIED` 事件要求 `Approver_UUID`、`Approver_Account`、`Approver_Device_UUID`、`Approval_Method`、`AttemptedAt`、`Routing_Denial_Reason`；不使用 `ApprovedAt`/`Decision_Reason`。
+- 新增全局 optional 字段 `AttemptedAt`（timestamp）与 `Routing_Denial_Reason`（string ≤64，pattern `^[A-Z][A-Z0-9_]{1,63}$`，稳定机器码）。`APPROVAL_ROUTING_DENIED` 事件要求 `Approver_UUID`、`Approver_Account`、`Approver_Device_UUID`、`Approval_Method`、`AttemptedAt`、`Routing_Denial_Reason`；不使用 `ApprovedAt`/`Decision_Reason`。
 - 仅 decide-time 每次 attempt 发一条事件；pending list 拒绝只写结构化日志。
 - 兼容性：既有字段的必填性/类型不变，未删除枚举值；`AuditEvent.SchemaVersion` 仍为 `1.0`。下游必须把未知枚举渲染为 `UNKNOWN`。
 

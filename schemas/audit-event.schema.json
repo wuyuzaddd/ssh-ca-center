@@ -141,7 +141,8 @@
       "description": "Stable machine code for the routing/eligibility denial, never prose (for example APPROVER_ROUTING_DENIED). Used by APPROVAL_ROUTING_DENIED instead of Decision_Reason; diagnostic prose belongs in service logs.",
       "type": "string",
       "minLength": 1,
-      "maxLength": 256
+      "maxLength": 64,
+      "pattern": "^[A-Z][A-Z0-9_]{1,63}$"
     },
     "Remembered_Authorization": {
       "type": "boolean",
@@ -253,7 +254,13 @@
           "Approval_Method",
           "AttemptedAt",
           "Routing_Denial_Reason"
-        ]
+        ],
+        "not": {
+          "anyOf": [
+            { "required": ["ApprovedAt"] },
+            { "required": ["Decision_Reason"] }
+          ]
+        }
       }
     }
   ]

@@ -44,6 +44,8 @@ CASES = [
 INVALID_CASES = [
     ("certificate-request.schema.json", "invalid/certificate-request.uuid-principal.json"),
     ("local-grant.schema.json", "invalid/local-grant.missing-target.json"),
+    ("audit-event.schema.json", "invalid/audit-event.routing-denied-approved-at.json"),
+    ("audit-event.schema.json", "invalid/audit-event.routing-denied-missing-attempt.json"),
 ]
 
 # These examples are structurally valid JSON Schema instances but must be
