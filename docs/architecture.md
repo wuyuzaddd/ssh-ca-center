@@ -146,7 +146,7 @@ Target B sshd（只信任 CA 公钥）
 
 扩展字段包括 `ConnectionMode`、`App_Context_Source`、`TransportHop_Session_ID`、`Initiator_Platform` 等，详见[数据字典](data-dictionary.md#3-审计上下文-auditcontext)。
 
-审批路由（routing/eligibility）拒绝使用独立审计事件 `APPROVAL_ROUTING_DENIED`，记录已经认证的审批人尝试决策但设备/Subject、fallback 或第二审批人路由不被允许的情况。该事件**不是**一次审批决策：它不改变申请状态（仍为 `PENDING`），不复用 `APPROVAL_DENIED`，也不使用 `ApprovedAt`/`Decision_Reason`；尝试时间写入 `AttemptedAt`，拒绝原因写入稳定机器码 `Routing_Denial_Reason`，prose 仅进服务日志。发射范围仅限 decide-time 每次 attempt 一条；pending list 拒绝只写结构化日志，避免逐行 hash-chain 增长与请求枚举。字段见[数据字典 §4](data-dictionary.md#4-审计事件-auditevent)。
+审批路由（routing/eligibility）拒绝使用独立审计事件 `APPROVAL_ROUTING_DENIED`，记录已经认证的审批人尝试决策但设备/Subject、fallback 或第二审批人路由不被允许的情况。该事件**不是**一次审批决策：它不改变申请状态（仍为 `PENDING`），不复用 `APPROVAL_DENIED`，也不使用 `ApprovedAt`/`Decision_Reason`；尝试时间写入 `AttemptedAt`，拒绝原因写入稳定机器码 `Routing_Denial_Reason`，prose 仅进服务日志。发射范围仅限 decide-time 每次 attempt 一条；pending list 静默过滤，不发事件、不写 routing-denial 日志，避免逐行 hash-chain 增长与请求枚举；单条 detail 只写日志。字段见[数据字典 §4](data-dictionary.md#4-审计事件-auditevent)。
 
 ### 3.3 两种连接场景
 
