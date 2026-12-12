@@ -358,7 +358,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `device_uuid` | `Uuid` | 是 | 审批端设备 UUID |
 | `hostname` | `Hostname` | 是 | 审批端主机名 |
 | `ip` | `IpAddress` | 是 | 审批端 IP |
-| `auth_method` | enum | 是 | `WINDOWS_HELLO`/`FIDO2`/`TPM`/`PASSWORD`/`SSO` |
+| `auth_method` | enum | 是 | `WINDOWS_HELLO`/`FIDO2`/`TPM`/`PASSWORD`/`SSO`；`LOCAL_GRANT` 仅用于 CA auto-sign 审计，客户端不得在审批决策中发送 |
 | `authenticated_at` | timestamp | 是 | 认证时间 |
 | `assertion` | string(base64) | 否 | 设备对 canonical payload 的分离签名，绑定 request_id、revision 与 decision；服务端在策略 `require_approval_assertion=true`（默认）时必填 |
 

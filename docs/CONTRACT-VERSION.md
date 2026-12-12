@@ -6,8 +6,8 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.2.0` |
-| OpenAPI `info.version` | `1.2.0` |
+| 契约 tag | `contract-v1.2.1` |
+| OpenAPI `info.version` | `1.2.1` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
 | 冻结日期 | 2026-12-12 |
@@ -108,7 +108,7 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.2.0` tag。
+1. 从本契约仓库检出 `contract-v1.2.1` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。

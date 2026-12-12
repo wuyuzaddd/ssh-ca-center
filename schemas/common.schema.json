@@ -100,8 +100,8 @@
     },
     "AuthMethod": {
       "type": "string",
-      "description": "Human approval / authentication method. WINDOWS_HELLO is the expected default for bwssh.",
-      "enum": ["WINDOWS_HELLO", "FIDO2", "TPM", "PASSWORD", "SSO"]
+      "description": "Human approval / authentication method. WINDOWS_HELLO is the expected default for bwssh. LOCAL_GRANT is CA-generated auto-sign audit only and MUST NOT be sent by clients in ApprovalDecisionRequest.approver.auth_method.",
+      "enum": ["WINDOWS_HELLO", "FIDO2", "TPM", "PASSWORD", "SSO", "LOCAL_GRANT"]
     },
     "CAKeyStatus": {
       "type": "string",

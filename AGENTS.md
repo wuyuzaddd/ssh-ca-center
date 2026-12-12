@@ -15,12 +15,12 @@ Single-context: `GLOSSARY.md` at the root and `docs/adr/` for decisions. See `do
 ### Git rules
 
 - **Identity**: use the repo-local Git identity configured in `.git/config`. Never commit as `SSH CA Contract Bot` or `OpenCode`. Do not write the identity/email into tracked docs.
-- **One issue, one branch**: branch from the current checkpoint (`integration/s1-s5-fixes` for CA work, `main` for contract work). Use `fix/tNN-slug`. `wip/s1-s5-review` is a historical branch and must not be used as a new base. Do not commit fix work directly to `integration/s1-s5-fixes` or `main`.
+- **One issue, one branch**: branch from the current checkpoint (`main` for CA work after PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/3 merged, `main` for contract work). Use `fix/tNN-slug`. Do not commit fix work directly to `main`.
 - **Commit message**: start with the ticket id, e.g. `T03: gate approval capability through policy`. The body must include the issue reference and the test commands run.
 - **Before commit**: worktree clean at start; run `go test ./...` and `go vet ./...` (contract changes also run `python3 scripts/validate_contract.py`). Commit only green code.
 - **Do not push `main` directly**: push the feature branch and open a PR. Do not force-push `main` or published tags; history rewrites require explicit user approval.
 - **Issue workflow**: comment “开始” with branch name; comment test evidence and handoff on completion. Close the issue only after the PR is merged and Acceptance criteria are verified.
-- **Contract changes**: only T01 may change OpenAPI/JSON Schema/Go types. Bump the contract version/tag and update samples, docs and downstream sync notes in the same change.
+- **Contract changes**: only T01, or an explicitly authorized contract follow-up ticket recorded here, may change OpenAPI/JSON Schema/Go types. `T48` is authorized for the v1.2.1 `AuthMethod=LOCAL_GRANT` change. Bump the contract version/tag and update samples, docs and downstream sync notes in the same change.
 - **Never commit**: secrets, private keys, `.scratch/`, generated binaries, local DB dumps, `__pycache__`, or `.env` files.
 - **Scope**: one ticket per session; unrelated discoveries go to `TODO.md` or a new issue, not into the current commit.
 - **Prompt docs stay local**: do not commit execution prompt documents (`docs/*-prompts.md`, `docs/*-common.md`, `docs/prompts/`). GitHub issues must be self-contained; local prompts are working aids only.

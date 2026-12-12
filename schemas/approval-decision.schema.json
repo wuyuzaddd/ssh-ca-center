@@ -23,7 +23,10 @@
         "device_uuid": { "$ref": "./common.schema.json#/$defs/Uuid" },
         "hostname": { "$ref": "./common.schema.json#/$defs/Hostname" },
         "ip": { "$ref": "./common.schema.json#/$defs/IpAddress" },
-        "auth_method": { "$ref": "./common.schema.json#/$defs/AuthMethod" },
+        "auth_method": {
+          "allOf": [{ "$ref": "./common.schema.json#/$defs/AuthMethod" }],
+          "not": { "const": "LOCAL_GRANT" }
+        },
         "authenticated_at": { "$ref": "./common.schema.json#/$defs/Timestamp" },
         "assertion": {
           "type": "string",
