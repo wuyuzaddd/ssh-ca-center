@@ -196,6 +196,8 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 
 落库/WORM/SIEM 的不可变记录。除 §3 全部字段外：
 
+`LOCAL_GRANT` 是 CA 生成的 auto-sign 审计值，表示零审批 LocalGrant 授权，不是人类认证；`APPROVAL_GRANTED` 的 `Approver_UUID`/`Approver_Device_UUID` 使用请求 Subject/Initiator，语义仍是“授权已成立”。
+
 `APPROVAL_ROUTING_DENIED` 记录 **decide-time 的审批路由/eligibility 拒绝**：认证审批人尝试决策，但其设备/Subject、fallback 窗口或第二审批人路由不满足 §3.1 与 §10 rule 18a/18b/20。它不是一次审批决策：
 
 - 不改变申请状态（申请仍为 `PENDING`），不得复用 `APPROVAL_DENIED` 冒充人工拒绝。
@@ -249,7 +251,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | 值 | 触发点 |
 |---|---|
 | `REQUEST_RECEIVED` | 申请创建、进入 Pending |
-| `APPROVAL_GRANTED` | 人工批准 |
+| `APPROVAL_GRANTED` | 人工批准，或零审批 auto-sign（`Approval_Method=LOCAL_GRANT`，Subject/设备来自请求，`ApprovedAt` 为签发授权时间） |
 | `APPROVAL_DENIED` | 人工拒绝 |
 | `APPROVAL_ROUTING_DENIED` | decide-time 审批路由/eligibility 拒绝（不改变申请状态） |
 | `CERTIFICATE_ISSUED` | KMS 签名成功、证书落库 |
