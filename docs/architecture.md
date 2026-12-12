@@ -217,7 +217,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 - **审批能力**：只有 `WINDOWS_GUI` / `LINUX_GUI` / `ANDROID_GUI` 且 `approval_capable=true` 的设备能审批；Linux headless 只能发起和轮询。
 - **路由**：GUI 默认自己批自己；headless 必须带 `Approver_Device_UUID`，或由策略解析默认 GUI。指定设备 15 秒未处理，可按策略向同 Subject 的其他 GUI 开放。
 - **设备生命周期**：默认审批设备可永久，但变更需再认证；60 天无审批或 30 天无心跳自动撤销审批能力，需 CA 管理员或另一台 GUI 重新指定。
-- **本地授权**：`LocalGrant` 作用域为设备+进程实例+Target+Principal+公钥指纹，1–1440 分钟可配，默认 15；锁屏/退出/重启即失效。自动签发模式是它的预设，不改变证书 TTL。零审批 auto-sign 的 `APPROVAL_GRANTED` 审计使用 `Approval_Method=LOCAL_GRANT`、请求 Subject/设备与 `ApprovedAt`，明确不是人类审批；客户端不得发送该枚举值。
+- **本地授权**：`LocalGrant` 作用域为设备+进程实例+Target+Principal+公钥指纹，1–1440 分钟可配，默认 15；锁屏/退出/重启即失效。v1 的进程实例由 GUI 本地强制，CA 只验签、不比较请求侧进程；强进程绑定（OS/TPM attestation）列入 v2。自动签发模式是它的预设，不改变证书 TTL。零审批 auto-sign 的 `APPROVAL_GRANTED` 审计使用 `Approval_Method=LOCAL_GRANT`、请求 Subject/设备与 `ApprovedAt`，明确不是人类审批；客户端不得发送该枚举值。
 - **审批人数**：`required_approvals` 0/1/2，默认 1；双人要求两个不同 Subject 且至少一人非发起人。`SINGLE_DEVICE` 模式只允许 1 人审批，并在审计中标记例外。
 
 ### 4.5 离线与 BreakGlass
