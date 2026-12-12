@@ -585,6 +585,15 @@ ConnectionMode == DIRECT?
 
 响应 `AuditBatchReceipt`：`batch_id`、`accepted`、`duplicates`、`rejected[]`（`event_id`/`code`/`message`）。同一批次或事件重放不重复写入。
 
+批次 canonicalization 与签名覆盖：
+
+- canonical payload 仅包含 `{batch_id, device_uuid, sent_at, events}`，`signature` 完全排除。
+- `events` 保持 wire order，不排序；每个时间戳归一化为 UTC `RFC3339Nano`（`Z`，去除尾随零）。
+- canonical JSON 使用 RFC 8785 JCS 等价规则：UTF-8、key 排序、无空白、no HTML escaping、整数保持整数。
+- `batch_hash = lowercase_hex(SHA256(canonical_bytes))`。
+- `signature.signature` 是设备密钥对 **canonical_bytes** 的签名，不是对 hex `batch_hash` 的签名；CA 用认证设备的登记公钥验签。
+- 同一 `batch_id` 不同 canonical bytes/hash 是冲突；同一 `event_id` 不同 payload/device 也是冲突。
+
 ---
 
 ## 15. 离线缓存证书

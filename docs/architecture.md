@@ -322,6 +322,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 - `ttl_seconds` 由策略裁剪，标准证书最大 3600s（以 Schema 为准），默认 300s；证书 `not_before = now - 30s` 以吸收时钟偏移。
 - `principals` 只接受账号名，**禁止 UUID**；服务端额外做“非 UUID / 非空 / 无逗号换行”校验。
 - `RequestID` 由服务端生成，作为证书 KeyID 的命名空间，例如 `sshca:<request_id>`。
+- 审计批次签名覆盖 RFC 8785 canonical bytes（`batch_id/device_uuid/sent_at/events`，排除 `signature`），不是 hex `batch_hash`；设备密钥由认证设备记录提供。
 - `audit` 为不可信输入：`Initiator_IP`/`TransportHop_IP` 在直连/跳板场景分别以服务端观测源 IP 校准；跨主机字段依赖 `attestation` 与设备令牌。
 - 私钥永不进入请求体；schema 明确拒绝多行与私钥标记。
 

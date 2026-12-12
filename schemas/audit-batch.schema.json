@@ -32,7 +32,7 @@
         "signed_at": { "$ref": "./common.schema.json#/$defs/Timestamp" },
         "batch_hash": {
           "type": "string",
-          "description": "Lowercase hex SHA-256 over the canonicalized batch payload excluding this signature object.",
+          "description": "Lowercase hex SHA-256 over the RFC 8785 canonical JSON of {batch_id, device_uuid, sent_at, events}, excluding this signature object. event order is preserved and timestamps are UTC RFC3339Nano. The signature covers the canonical bytes, not this hex value.",
           "pattern": "^[0-9a-f]{64}$"
         }
       }
