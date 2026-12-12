@@ -90,6 +90,8 @@ Canonical payload（UTF-8）：
 grant_id|device_uuid|process_identity|target_uuid|principal|public_key_fingerprint_sha256|issued_at|expires_at
 ```
 
+canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339Nano` 形式（Go 规则会去除秒以下小数的尾随零）。`+00:00`、固定 3/6/9 位小数等变体不是 canonical，签名会失败。示例：`2026-12-09T08:00:00Z`、`2026-12-09T08:00:00.123456789Z`；`2026-12-09T08:00:00.100Z` 不是 canonical。
+
 服务端必须校验：签名、设备、进程、Target、Principal、公钥指纹、有效期；任何不匹配都拒绝并审计。
 
 ---
@@ -439,7 +441,7 @@ RFC 9457 `application/problem+json`。
 | 6 | 公钥必须单行合法 OpenSSH 公钥，禁止私钥/PEM | `PUBLIC_KEY_INVALID` |
 | 7 | `ttl_seconds` 超出策略上限时裁剪，低于 60 拒绝 | `TTL_OUT_OF_POLICY` |
 | 8 | `public_key_fingerprint_sha256` 若提供，必须与重算值一致 | `PUBLIC_KEY_INVALID` |
-| 9 | 设备令牌 `device_uuid` 必须与 `Initiator_UUID` 或 `TransportHop_UUID` 之一匹配 | `DEVICE_MISMATCH` |
+| 9 | v1 设备令牌 `device_uuid` 必须匹配 `Initiator_UUID`；`VIA_TRANSPORT_HOP` 的 `TransportHop_UUID` 必须解析到已登记设备且 hostname 一致；`TransportHop_IP` 走 §3.5 校准，不要求与注册表相等；v1 不支持 hop 作为认证主体 | `DEVICE_MISMATCH` |
 | 10 | 按 §3.5 保留声明/观测/有效公网三值；私网+公网、VPN 公网冲突等按规则判定；无法判定标记 `SOURCE_IP_MISMATCH` + `IP_AMBIGUOUS` | 审计 `IP_Resolution` |
 | 11 | `expected_revision` 必须等于当前 revision | `REVISION_CONFLICT` |
 | 12 | `DENY` 必须提供非空 `reason` | `VALIDATION_FAILED` |

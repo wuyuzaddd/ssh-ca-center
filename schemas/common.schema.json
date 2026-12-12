@@ -28,7 +28,7 @@
     },
     "Timestamp": {
       "type": "string",
-      "description": "RFC 3339 UTC timestamp with timezone offset (normally Z).",
+      "description": "RFC 3339 UTC timestamp with timezone offset (normally Z). LocalGrant canonicalization additionally requires UTC time.RFC3339Nano; offsets and fixed fractional precision are not canonical.",
       "format": "date-time",
       "examples": ["2026-12-09T08:00:00Z"]
     },

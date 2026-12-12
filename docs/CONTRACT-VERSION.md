@@ -6,8 +6,8 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.1.2` |
-| OpenAPI `info.version` | `1.1.2` |
+| 契约 tag | `contract-v1.1.3` |
+| OpenAPI `info.version` | `1.1.3` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
 | 冻结日期 | 2026-12-12 |
@@ -108,14 +108,19 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.1.2` tag。
+1. 从本契约仓库检出 `contract-v1.1.3` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. v1.1.2 变更摘要
+## 6. v1.1.3 变更摘要
+
+- 文档澄清（对已强制执行行为的说明，不是新行为）：LocalGrant canonical payload 的 `issued_at` / `expires_at` 使用 UTC `time.RFC3339Nano`；`+00:00` 与固定 3/6/9 位小数不是 canonical。
+- 文档澄清：v1 设备令牌必须匹配 `Initiator_UUID`；`VIA_TRANSPORT_HOP` 的 `TransportHop_UUID` 必须解析到已登记设备且 hostname 一致，`TransportHop_IP` 走 §3.5 校准（不要求与注册表相等）；v1 不支持 hop-auth。
+
+### v1.1.2
 
 - `RiskFlag` 新增向后兼容枚举值 `IP_AMBIGUOUS`：与 `SOURCE_IP_MISMATCH` 一起标记无法判定的公网/私网/VPN 冲突，并提高风险等级。下游必须把未知枚举渲染为 `UNKNOWN`。
 - 补全审批断言 canonical payload 文档：`request_id + "\n" + decimal(expected_revision) + "\n" + decision`（UTF-8，无结尾换行）。`approver.assertion` 仍为可选；CA 是否强制由策略 `require_approval_assertion`（默认 `true`）决定。
