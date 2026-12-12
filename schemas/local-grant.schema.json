@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "LocalGrant",
-  "description": "Client-local authorization remembered by a GUI client. It lets the same process/target/principal reuse a short-lived certificate request without another human prompt, but never changes the certificate TTL and never bypasses CA availability. The signature covers the UTF-8 canonical payload: grant_id|device_uuid|process_identity|target_uuid|principal|public_key_fingerprint_sha256|issued_at|expires_at.",
+  "description": "Client-local authorization remembered by a GUI client. It lets the same process/target/principal reuse a short-lived certificate request without another human prompt, but never changes the certificate TTL and never bypasses CA availability. The signature covers the UTF-8 canonical payload: grant_id|device_uuid|process_identity|target_uuid|principal|public_key_fingerprint_sha256|issued_at|expires_at. In that payload, issued_at and expires_at MUST be rendered as UTC time.RFC3339Nano (Go trims trailing fractional zeros); the +00:00 offset and fixed 3/6/9-digit fractional precision are not canonical.",
   "type": "object",
   "additionalProperties": false,
   "required": [
