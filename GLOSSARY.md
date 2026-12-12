@@ -69,7 +69,7 @@ _Avoid_: Subject、User UUID
 _Avoid_: Pending cert、Sign request（旧 CA 术语）
 
 **Local Grant**:
-客户端本地的免审批授权，作用域是设备、进程实例、Target、Principal 和公钥指纹；锁屏/退出即失效。
+客户端本地的免审批授权，作用域是设备、进程实例、Target、Principal 和公钥指纹；锁屏/退出即失效。v1 的进程实例由客户端本地强制，CA 只验签，服务端强绑定属于 v2。
 _Avoid_: Permanent approval、Server-side grant
 
 **Auto-Sign Mode**:

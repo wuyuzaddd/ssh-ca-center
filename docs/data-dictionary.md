@@ -75,7 +75,7 @@ CA 可将选项进一步收紧；最终生效值以签发响应 `extensions` 为
 |---|---|---|---|
 | `grant_id` | `Uuid` | 是 | 本地授权 ID |
 | `device_uuid` | `Uuid` | 是 | 授权所属设备，必须与认证设备一致 |
-| `process_identity` | string | 是 | 稳定的进程实例标识，1–256 字符 |
+| `process_identity` | string | 是 | 稳定的进程实例标识，1–256 字符；v1 由客户端本地强制，CA 只验签，不比较请求侧进程 |
 | `target_uuid` | `Uuid` | 是 | 必须与请求的 `Target_UUID` 一致 |
 | `principal` | `Principal` | 是 | 必须与请求的 Principal 一致 |
 | `public_key_fingerprint_sha256` | fingerprint | 是 | 必须与请求公钥指纹一致 |
@@ -167,7 +167,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 
 `LocalGrant` 是客户端本地的免审批授权，不是服务端长期授权：
 
-- 作用域：`(Device_UUID, Process_Identity, Target_UUID, Principal, PublicKey_Fingerprint)`。
+- 作用域：`(Device_UUID, Process_Identity, Target_UUID, Principal, PublicKey_Fingerprint)`。v1 的 `Process_Identity` 由 GUI 本地强制；CA 没有请求侧进程字段，只验证它被签名覆盖，不能 attest 进程。强进程绑定（OS/TPM attestation）属于 v2。
 - 时长：1–1440 分钟可配置，默认 15 分钟；不得跨重启持久化。
 - 锁屏、空闲锁定、退出、手动撤销即清除。
 - “自动签发模式”是 `LocalGrant` 的预设，不改变 CA 策略，也不允许离线签发。
