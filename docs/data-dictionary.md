@@ -200,7 +200,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 
 - 不改变申请状态（申请仍为 `PENDING`），不得复用 `APPROVAL_DENIED` 冒充人工拒绝。
 - 不复用 `ApprovedAt` / `Decision_Reason`；尝试时间写入 `AttemptedAt`，拒绝原因写入稳定机器码 `Routing_Denial_Reason`（如 `APPROVER_ROUTING_DENIED`），prose 只进服务日志。
-- 发射范围：仅 decide-time 每次 attempt 一条；pending list 拒绝只写结构化日志，不发审计事件（避免逐行 hash-chain 增长与请求枚举）。
+- 发射范围：仅 decide-time 每次 attempt 一条；pending list 静默过滤，不发审计事件，也不写 routing-denial 日志（避免逐行 hash-chain 增长与请求枚举）。单条 detail 拒绝只写结构化日志；decide 拒绝写日志并发事件。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
