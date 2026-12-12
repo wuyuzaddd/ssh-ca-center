@@ -158,6 +158,7 @@ const (
 	RiskFlagUnknownAppContext     RiskFlag = "UNKNOWN_APP_CONTEXT"
 	RiskFlagFirstSeenTarget       RiskFlag = "FIRST_SEEN_TARGET"
 	RiskFlagSourceIPMismatch      RiskFlag = "SOURCE_IP_MISMATCH"
+	RiskFlagIPAmbiguous           RiskFlag = "IP_AMBIGUOUS"
 	RiskFlagTTLAbovePolicyDefault RiskFlag = "TTL_ABOVE_POLICY_DEFAULT"
 	RiskFlagAttestationMissing    RiskFlag = "ATTESTATION_MISSING"
 	RiskFlagPublicKeyReused       RiskFlag = "PUBLIC_KEY_REUSED"
