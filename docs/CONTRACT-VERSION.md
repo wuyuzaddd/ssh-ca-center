@@ -6,8 +6,8 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.2.1` |
-| OpenAPI `info.version` | `1.2.1` |
+| 契约 tag | `contract-v1.3.0` |
+| OpenAPI `info.version` | `1.3.0` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
 | 冻结日期 | 2026-12-12 |
@@ -108,14 +108,20 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.2.1` tag。
+1. 从本契约仓库检出 `contract-v1.3.0` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. v1.2.1 变更摘要
+## 6. v1.3.0 变更摘要
+
+- 规范性澄清 `AuditEventBatch` 的 canonicalization：payload 仅 `{batch_id,device_uuid,sent_at,events}`，签名排除，events 保持 wire order，时间戳 UTC `RFC3339Nano`，canonical JSON 采用 RFC 8785 JCS 等价规则。
+- `batch_hash = SHA256(canonical_bytes)`；设备签名覆盖 canonical bytes，不是 hex hash。同一 batch/event 的不同内容按冲突处理。
+- 下游同步：CA 与 Windows/Linux/Android 审计上传端必须按同一 canonicalization 实现。
+
+### v1.2.1
 
 - `AuthMethod` 新增向后兼容枚举 `LOCAL_GRANT`：仅用于零审批 auto-sign 的 `APPROVAL_GRANTED` 审计，使用请求 Subject/设备、`LOCAL_GRANT` 与 `ApprovedAt`；客户端不得在 `ApprovalDecisionRequest.approver.auth_method` 中发送该值。
 - 下游同步：CA/Windows/Linux/Android 更新枚举映射；未知枚举仍渲染为 `UNKNOWN`。
