@@ -15,7 +15,7 @@ Single-context: `GLOSSARY.md` at the root and `docs/adr/` for decisions. See `do
 ### Git rules
 
 - **Identity**: use the repo-local Git identity configured in `.git/config`. Never commit as `SSH CA Contract Bot` or `OpenCode`. Do not write the identity/email into tracked docs.
-- **One issue, one branch**: branch from the current checkpoint (`main` for CA work after PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/3 merged, `main` for contract work). Use `fix/tNN-slug`. Do not commit fix work directly to `main`.
+- **One issue, one branch**: branch from the current checkpoint (`main` for CA work after PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/3 merged, and `main` for contract work). Use `fix/tNN-slug`. Do not commit fix work directly to `main`.
 - **Commit message**: start with the ticket id, e.g. `T03: gate approval capability through policy`. The body must include the issue reference and the test commands run.
 - **Before commit**: worktree clean at start; run `go test ./...` and `go vet ./...` (contract changes also run `python3 scripts/validate_contract.py`). Commit only green code.
 - **Do not push `main` directly**: push the feature branch and open a PR. Do not force-push `main` or published tags; history rewrites require explicit user approval.
