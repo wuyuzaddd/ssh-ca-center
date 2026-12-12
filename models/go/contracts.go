@@ -128,6 +128,7 @@ const (
 	AuthMethodTPM          AuthMethod = "TPM"
 	AuthMethodPassword     AuthMethod = "PASSWORD"
 	AuthMethodSSO          AuthMethod = "SSO"
+	AuthMethodLocalGrant   AuthMethod = "LOCAL_GRANT"
 )
 
 // CAKeyStatus controls whether a CA key may sign and whether its certificates

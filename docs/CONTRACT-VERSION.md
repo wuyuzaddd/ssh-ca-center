@@ -6,8 +6,8 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.2.0` |
-| OpenAPI `info.version` | `1.2.0` |
+| 契约 tag | `contract-v1.2.1` |
+| OpenAPI `info.version` | `1.2.1` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
 | 冻结日期 | 2026-12-12 |
@@ -108,14 +108,20 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.2.0` tag。
+1. 从本契约仓库检出 `contract-v1.2.1` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. v1.2.0 变更摘要
+## 6. v1.2.1 变更摘要
+
+- `AuthMethod` 新增向后兼容枚举 `LOCAL_GRANT`：仅用于零审批 auto-sign 的 `APPROVAL_GRANTED` 审计，使用请求 Subject/设备、`LOCAL_GRANT` 与 `ApprovedAt`；客户端不得在 `ApprovalDecisionRequest.approver.auth_method` 中发送该值。
+- 下游同步：CA/Windows/Linux/Android 更新枚举映射；未知枚举仍渲染为 `UNKNOWN`。
+- `AuditEvent.SchemaVersion` 保持 `1.0`。
+
+### v1.2.0
 
 - `AuditEvent.EventType` 新增向后兼容枚举值 `APPROVAL_ROUTING_DENIED`：记录 decide-time 审批路由/eligibility 拒绝，不改变申请状态，不复用 `APPROVAL_DENIED`。
 - 新增全局 optional 字段 `AttemptedAt`（timestamp）与 `Routing_Denial_Reason`（string ≤64，pattern `^[A-Z][A-Z0-9_]{1,63}$`，稳定机器码）。`APPROVAL_ROUTING_DENIED` 事件要求 `Approver_UUID`、`Approver_Account`、`Approver_Device_UUID`、`Approval_Method`、`AttemptedAt`、`Routing_Denial_Reason`；不使用 `ApprovedAt`/`Decision_Reason`。
