@@ -323,7 +323,7 @@ grant_id|device_uuid|process_identity|target_uuid|principal|public_key_fingerpri
 | `policy_reasons` | array<string> | 否 | 策略原因 |
 | `remembered_authorization` | object | 否 | `matched` + 可选 `scope`；本地提示，不改变 TTL |
 
-`risk.flags` 取值：`APP_CONTEXT_UNAVAILABLE`、`UNKNOWN_APP_CONTEXT`、`FIRST_SEEN_TARGET`、`SOURCE_IP_MISMATCH`、`TTL_ABOVE_POLICY_DEFAULT`、`ATTESTATION_MISSING`、`PUBLIC_KEY_REUSED`、`UNUSUAL_TIME_OF_DAY`。
+`risk.flags` 取值：`APP_CONTEXT_UNAVAILABLE`、`UNKNOWN_APP_CONTEXT`、`FIRST_SEEN_TARGET`、`SOURCE_IP_MISMATCH`、`IP_AMBIGUOUS`、`TTL_ABOVE_POLICY_DEFAULT`、`ATTESTATION_MISSING`、`PUBLIC_KEY_REUSED`、`UNUSUAL_TIME_OF_DAY`。
 
 列表包装：`items[]`、`next_cursor`（null 表示结束）、`server_time`、`poll_after_seconds`。
 
@@ -349,7 +349,15 @@ grant_id|device_uuid|process_identity|target_uuid|principal|public_key_fingerpri
 | `ip` | `IpAddress` | 是 | 审批端 IP |
 | `auth_method` | enum | 是 | `WINDOWS_HELLO`/`FIDO2`/`TPM`/`PASSWORD`/`SSO` |
 | `authenticated_at` | timestamp | 是 | 认证时间 |
-| `assertion` | string(base64) | 否 | Windows Hello/WebAuthn 断言，绑定 request_id、revision 与 decision |
+| `assertion` | string(base64) | 否 | 设备对 canonical payload 的分离签名，绑定 request_id、revision 与 decision；服务端在策略 `require_approval_assertion=true`（默认）时必填 |
+
+断言 canonical payload（UTF-8，无结尾换行）：
+
+```text
+request_id + "\n" + decimal(expected_revision) + "\n" + decision
+```
+
+`decision` 取 `APPROVE` / `DENY`。客户端对上述字节串做设备密钥签名，`assertion` 为签名值的标准 base64；CA 用审批设备登记公钥验签。缺少断言时默认 `403 FORBIDDEN` + `ASSERTION_REQUIRED`；策略显式关闭后允许缺失，但已提供的断言仍必须验签通过。
 
 决策响应：`request_id`、`status`（`APPROVED`/`DENIED`/`ISSUED`）、`revision`、`decided_at`、`decided_by`、`certificate_ready`、可选 `poll_after_seconds`。
 

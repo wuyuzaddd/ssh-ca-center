@@ -439,6 +439,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 ```
 
 - `expected_revision` 不匹配返回 `409`，防止重复/过期审批。
+- `approver.assertion` 的 canonical payload 为 `request_id + "\n" + decimal(expected_revision) + "\n" + decision`（UTF-8，无结尾换行）；`assertion` 是设备密钥对 payload 的分离签名（标准 base64）。策略 `require_approval_assertion` 默认 `true`；关闭后允许省略断言，但已提供的断言仍必须验签通过。
 - `remembered_authorization` **仅供审计记录**；“永久批准”只是 `bwssh` 本地授权记忆，绝不改变 CA 签发的证书 TTL，也不允许 CA 据此跳过策略。
 - 批准后服务端触发签发；响应中的 `certificate_ready` 仅表示是否已同步完成。
 

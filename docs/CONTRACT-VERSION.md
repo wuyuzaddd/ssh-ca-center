@@ -6,11 +6,11 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.1.1` |
-| OpenAPI `info.version` | `1.1.1` |
+| 契约 tag | `contract-v1.1.2` |
+| OpenAPI `info.version` | `1.1.2` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
-| 冻结日期 | 2026-12-11 |
+| 冻结日期 | 2026-12-12 |
 | 路径版本 | `/v1` |
 
 冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag。
@@ -108,14 +108,19 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.1.1` tag。
+1. 从本契约仓库检出 `contract-v1.1.2` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. v1.1.1 变更摘要
+## 6. v1.1.2 变更摘要
+
+- `RiskFlag` 新增向后兼容枚举值 `IP_AMBIGUOUS`：与 `SOURCE_IP_MISMATCH` 一起标记无法判定的公网/私网/VPN 冲突，并提高风险等级。下游必须把未知枚举渲染为 `UNKNOWN`。
+- 补全审批断言 canonical payload 文档：`request_id + "\n" + decimal(expected_revision) + "\n" + decision`（UTF-8，无结尾换行）。`approver.assertion` 仍为可选；CA 是否强制由策略 `require_approval_assertion`（默认 `true`）决定。
+
+### v1.1.1
 
 - 修正 OpenAPI TTL prose：STANDARD 默认 300s、最大 3600s（Schema 已是该值）。
 
