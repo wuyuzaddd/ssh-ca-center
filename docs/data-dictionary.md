@@ -583,7 +583,13 @@ ConnectionMode == DIRECT?
 | `events` | array<`AuditEvent`> | 是 | 1–500 条 |
 | `signature` | object | 是 | `algorithm`、`key_id`、`signature`、`signed_at`、`batch_hash` |
 
-响应 `AuditBatchReceipt`：`batch_id`、`accepted`、`duplicates`、`rejected[]`（`event_id`/`code`/`message`）。同一批次或事件重放不重复写入。
+响应 `AuditBatchReceipt`：`batch_id`、`accepted`、`duplicates`、`rejected[]`（`event_id`/`code`/`message`）。
+
+重放语义：
+
+- 完全相同的 `batch_id` + canonical bytes 重放：返回存储的 receipt（202），不重复写入。
+- 同一 batch 内重复 `event_id`，或跨 batch_id 复用已存储的 `event_id`：整体 422，不写入任何事件或 batch 记录。
+- `duplicates` / `rejected` 字段保留用于 receipt 兼容；跨 batch 旧事件不会作为 duplicate 接受。
 
 批次 canonicalization 与签名覆盖：
 
