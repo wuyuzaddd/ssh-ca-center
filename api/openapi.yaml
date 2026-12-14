@@ -670,7 +670,7 @@ components:
       scheme: bearer
       bearerFormat: opaque
       description: |
-        由 MDM/CMDB 发放的一次性 enrollment token，仅用于首次注册；有效期短、单次使用、绑定 device_uuid 与 subject_uuid。
+        由 MDM/CMDB 发放的一次性 enrollment token，仅用于首次注册；有效期短、单次使用、绑定 device_uuid 与 subject_uuid。作为 `Authorization: Bearer` 传输时，客户端将其限制为可打印 ASCII（`0x21`–`0x7E`）且长度为 32–8192 个 Unicode 码点；不符合该限制的令牌无法在请求头中表示。
     adminToken:
       type: http
       scheme: bearer
@@ -684,6 +684,7 @@ components:
       description: |
         无头 CLI 的短时设备令牌，运行在 mTLS 通道上。
         JWT 必须包含 `sub`（device_uuid）、`role=cli`、`aud`、`exp`；服务端校验其与请求审计中的设备 UUID 绑定关系。
+        作为 `Authorization: Bearer` 传输时，客户端将其限制为可打印 ASCII（`0x21`–`0x7E`）且长度为 32–8192 个 Unicode 码点；不符合该限制的令牌无法在请求头中表示。
     approverToken:
       type: http
       scheme: bearer

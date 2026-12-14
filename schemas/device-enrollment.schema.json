@@ -69,7 +69,7 @@
         },
         "device_token": {
           "type": "string",
-          "description": "Short-lived bearer token bound to the device UUID and mTLS certificate.",
+          "description": "Short-lived bearer token bound to the device UUID and mTLS certificate. When transmitted as `Authorization: Bearer`, the token is restricted to printable ASCII `0x21`–`0x7E` and 32–8192 Unicode code points; non-conforming tokens cannot be represented in the HTTP header.",
           "minLength": 32,
           "maxLength": 8192
         },

@@ -555,7 +555,7 @@ ConnectionMode == DIRECT?
 | `approval_capable` | boolean | 由 CA 根据类型与策略决定，客户端不能自封 |
 | `mtls_certificate_pem` | string | 设备 mTLS 证书 |
 | `mtls_ca_chain_pem` | array<string> | CA 链 |
-| `device_token` | string | 短时设备令牌，与 mTLS 绑定 |
+| `device_token` | string | 短时设备令牌，与 mTLS 绑定；作为 `Authorization: Bearer` 传输时客户端限制为可打印 ASCII（`0x21`–`0x7E`）且长度为 32–8192 个 Unicode 码点，不符合者无法在请求头中表示 |
 | `token_expires_at` | timestamp | 令牌过期 |
 | `registered_at` | timestamp | 注册时间 |
 
