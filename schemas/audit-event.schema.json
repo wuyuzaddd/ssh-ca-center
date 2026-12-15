@@ -143,7 +143,7 @@
     },
     "Local_Grant_Status": {
       "type": "string",
-      "description": "Verification outcome of the LocalGrant. REJECTED:<REASON> requires EventType=ISSUANCE_FAILED and Auto_Sign not true.",
+      "description": "Verification outcome of the LocalGrant. REJECTED:<REASON> requires Grant_ID, Grant_Type=LOCAL_GRANT, EventType=ISSUANCE_FAILED and Auto_Sign not true.",
       "pattern": "^(VERIFIED|REJECTED:[A-Z0-9_]+)$"
     },
     "Auto_Sign": {
@@ -324,9 +324,10 @@
         "properties": { "Local_Grant_Status": { "pattern": "^REJECTED:" } }
       },
       "then": {
-        "required": ["EventType"],
+        "required": ["EventType", "Grant_ID", "Grant_Type"],
         "properties": {
           "EventType": { "const": "ISSUANCE_FAILED" },
+          "Grant_Type": { "const": "LOCAL_GRANT" },
           "Auto_Sign": { "not": { "const": true } }
         }
       }

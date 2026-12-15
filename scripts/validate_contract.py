@@ -41,16 +41,20 @@ CASES = [
     ("certificate-request.schema.json", "certificate-request.local-grant.json"),
     ("audit-event.schema.json", "audit-event.local-grant.json"),
     ("device-lifecycle-event.schema.json", "device-lifecycle-event.json"),
+    ("device-lifecycle-event.schema.json#/$defs/DeviceLifecycleEventList", "device-lifecycle-event.list.json"),
     ("device-status.schema.json", "device-status.json"),
 ]
 
+# Each invalid case names the JSON Schema keyword (and optional message
+# substring) that must fire, so a case cannot pass for the wrong reason.
 INVALID_CASES = [
-    ("certificate-request.schema.json", "invalid/certificate-request.uuid-principal.json"),
-    ("local-grant.schema.json", "invalid/local-grant.missing-target.json"),
-    ("audit-event.schema.json", "invalid/audit-event.routing-denied-approved-at.json"),
-    ("audit-event.schema.json", "invalid/audit-event.routing-denied-missing-attempt.json"),
-    ("audit-event.schema.json", "invalid/audit-event.auto-sign-without-grant.json"),
-    ("audit-event.schema.json", "invalid/audit-event.rejected-grant-approved.json"),
+    ("certificate-request.schema.json", "invalid/certificate-request.uuid-principal.json", "pattern"),
+    ("local-grant.schema.json", "invalid/local-grant.missing-target.json", "required"),
+    ("audit-event.schema.json", "invalid/audit-event.routing-denied-approved-at.json", "not"),
+    ("audit-event.schema.json", "invalid/audit-event.routing-denied-missing-attempt.json", "required"),
+    ("audit-event.schema.json", "invalid/audit-event.auto-sign-without-grant.json", ("required", "Grant_ID")),
+    ("audit-event.schema.json", "invalid/audit-event.rejected-grant-approved.json", "const"),
+    ("audit-event.schema.json", "invalid/audit-event.rejected-grant-missing-grant-id.json", ("required", "Grant_ID")),
 ]
 
 # These examples are structurally valid JSON Schema instances but must be
@@ -71,14 +75,29 @@ def retrieve(uri: str) -> Resource:
     return Resource.from_contents(load(path), default_specification=DRAFT202012)
 
 
-def make_validator(schema_path: Path, registry: Registry) -> Draft202012Validator:
+def make_validator(schema_spec: str, registry: Registry) -> Draft202012Validator:
+    schema_name, _, fragment = schema_spec.partition("#")
+    schema_path = SCHEMAS / schema_name
     resolver = registry.resolver(base_uri=schema_path.as_uri())
+    if fragment:
+        schema = {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "$ref": f"{schema_path.as_uri()}#{fragment}",
+        }
+    else:
+        schema = load(schema_path)
     return Draft202012Validator(
-        load(schema_path),
+        schema,
         registry=registry,
         format_checker=FormatChecker(),
         _resolver=resolver,
     )
+
+
+def iter_errors_with_context(errors):
+    for error in errors:
+        yield error
+        yield from iter_errors_with_context(error.context)
 
 
 def main() -> int:
@@ -91,10 +110,9 @@ def main() -> int:
         except Exception as exc:
             failures.append(f"{schema_path.name} is not valid JSON: {exc}")
 
-    for schema_name, example_name in CASES:
-        schema_path = SCHEMAS / schema_name
+    for schema_spec, example_name in CASES:
         example_path = EXAMPLES / example_name
-        validator = make_validator(schema_path, registry)
+        validator = make_validator(schema_spec, registry)
         errors = sorted(validator.iter_errors(load(example_path)), key=lambda e: list(e.path))
         if errors:
             failures.append(f"{example_name} should be valid but failed:")
@@ -102,23 +120,39 @@ def main() -> int:
         else:
             print(f"PASS  {example_name}")
 
-    for schema_name, example_name in INVALID_CASES:
-        validator = make_validator(SCHEMAS / schema_name, registry)
+    for schema_spec, example_name, expected in INVALID_CASES:
+        validator = make_validator(schema_spec, registry)
         errors = list(validator.iter_errors(load(EXAMPLES / example_name)))
         if not errors:
             failures.append(f"{example_name} must be rejected but passed validation")
+            continue
+        if isinstance(expected, tuple):
+            keyword, substring = expected
         else:
-            print(f"PASS  {example_name} rejected as expected")
+            keyword, substring = expected, None
+        matched = any(
+            error.validator == keyword
+            and (substring is None or substring in error.message)
+            for error in iter_errors_with_context(errors)
+        )
+        if not matched:
+            failures.append(
+                f"{example_name} was rejected, but no error matched keyword={keyword!r} "
+                f"substring={substring!r}"
+            )
+        else:
+            print(f"PASS  {example_name} rejected as expected ({keyword})")
 
-    for schema_name, example_name, reason in SEMANTIC_CASES:
-        validator = make_validator(SCHEMAS / schema_name, registry)
+    for schema_spec, example_name, reason in SEMANTIC_CASES:
+        validator = make_validator(schema_spec, registry)
         errors = list(validator.iter_errors(load(EXAMPLES / example_name)))
         if errors:
             failures.append(f"{example_name} must be schema-valid for semantic rejection test, but failed schema validation")
         else:
             print(f"SEMANTIC  {example_name} (expected server rejection: {reason})")
 
-    covered_examples = {example_name for _, example_name in CASES + INVALID_CASES}
+    covered_examples = {example_name for _, example_name in CASES}
+    covered_examples |= {example_name for _, example_name, _ in INVALID_CASES}
     covered_examples |= {example_name for _, example_name, _ in SEMANTIC_CASES}
     all_examples = {
         str(path.relative_to(EXAMPLES))

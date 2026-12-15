@@ -242,7 +242,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `ApprovedAt` | timestamp | 条件 | 人工决策（`APPROVAL_GRANTED`/`APPROVAL_DENIED`）必填；`APPROVAL_ROUTING_DENIED` 不得使用 |
 | `Grant_ID` | `Uuid` | 条件 | LocalGrant 标识；出现时 `Grant_Type` 与 `Local_Grant_Status` 必填 |
 | `Grant_Type` | enum | 条件 | 仅 `LOCAL_GRANT`；`Grant_ID` 存在时必填 |
-| `Local_Grant_Status` | string | 条件 | `^(VERIFIED|REJECTED:[A-Z0-9_]+)$`；`REJECTED:*` 要求 `EventType=ISSUANCE_FAILED` 且 `Auto_Sign` 不为 `true` |
+| `Local_Grant_Status` | string | 条件 | `^(VERIFIED|REJECTED:[A-Z0-9_]+)$`；`REJECTED:*` 要求 `Grant_ID` + `Grant_Type=LOCAL_GRANT` + `EventType=ISSUANCE_FAILED` 且 `Auto_Sign` 不为 `true` |
 | `Auto_Sign` | boolean | 否 | `true` 表示 CA 生成的零审批 LocalGrant auto-sign；要求 `EventType=APPROVAL_GRANTED`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`、`Approval_Method=LOCAL_GRANT` |
 | `Approval_Assertion_Verified` | boolean | 否 | 人工审批断言是否验证通过；仅对人类审批方法有意义，`LOCAL_GRANT` 省略 |
 | `Approval_Authenticated_At` | timestamp | 否 | 人类审批人认证时间；仅对人类审批方法有意义，`LOCAL_GRANT` 省略 |
@@ -263,7 +263,7 @@ LocalGrant 审计条件规则（JSON Schema `allOf` 已编码）：
 
 - `Grant_ID` 存在 → `Grant_Type` 与 `Local_Grant_Status` 必填。
 - `Auto_Sign=true` → `EventType=APPROVAL_GRANTED`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`、`Approval_Method=LOCAL_GRANT`。
-- `Local_Grant_Status=REJECTED:<REASON>` → `EventType=ISSUANCE_FAILED`，且 `Auto_Sign` 不得为 `true`。
+- `Local_Grant_Status=REJECTED:<REASON>` → `Grant_ID` + `Grant_Type=LOCAL_GRANT` + `EventType=ISSUANCE_FAILED`，且 `Auto_Sign` 不得为 `true`。
 - 不定义 `Approval_Method=LOCAL_GRANT → Auto_Sign=true` 反向规则，v1.3.0 遗留事件仍可校验。
 - CA 是 approval/grant 审计唯一事实源；客户端不写 approval/grant 事件。设备生命周期事件见 §13.5，独立于 `AuditEvent`。
 
@@ -490,7 +490,7 @@ RFC 9457 `application/problem+json`。
 | 22 | `LocalGrant` 不跨重启；锁屏/退出/撤销后必须失效 | 客户端状态 |
 | 23 | BreakGlass 缓存证书默认 24h、最大 7d、最多 5 个 Target；超出需策略显式放宽 | `TTL_OUT_OF_POLICY` |
 | 24 | 离线且无有效缓存证书时禁止签发；不得用本地 grant 绕过 CA 在线要求 | `SERVICE_UNAVAILABLE` |
-| 25 | `AuditEvent` LocalGrant 条件规则：`Grant_ID` → `Grant_Type`+`Local_Grant_Status`；`Auto_Sign=true` → `APPROVAL_GRANTED`+`Grant_ID`+`Grant_Type=LOCAL_GRANT`+`Local_Grant_Status=VERIFIED`+`Approval_Method=LOCAL_GRANT`；`REJECTED:*` → `ISSUANCE_FAILED` 且 `Auto_Sign` 非 true | `VALIDATION_FAILED` |
+| 25 | `AuditEvent` LocalGrant 条件规则：`Grant_ID` → `Grant_Type`+`Local_Grant_Status`；`Auto_Sign=true` → `APPROVAL_GRANTED`+`Grant_ID`+`Grant_Type=LOCAL_GRANT`+`Local_Grant_Status=VERIFIED`+`Approval_Method=LOCAL_GRANT`；`REJECTED:*` → `Grant_ID`+`Grant_Type=LOCAL_GRANT`+`ISSUANCE_FAILED` 且 `Auto_Sign` 非 true | `VALIDATION_FAILED` |
 | 26 | `GET /v1/devices/{device_uuid}` 与 `/events`：设备令牌只能访问自身设备，非自身返回 404；管理令牌可访问任意设备；事件 `limit` 1–200、非法 `limit`/游标返回 400 | `FORBIDDEN` / `REQUEST_NOT_FOUND` / `VALIDATION_FAILED` |
 | 27 | LocalGrant 有效期 `0 < expires_at - issued_at <= 24h`；客户端 1–1440 分钟、默认 15、最大 24h，锁屏/退出/重启清除 | `VALIDATION_FAILED`（CA 跟进） |
 

@@ -123,7 +123,7 @@ diff -ru generated/ .generated/...
 - **审计条件规则（仅向前规则）**：
   - `Grant_ID` 存在 → `Grant_Type` 与 `Local_Grant_Status` 必填。
   - `Auto_Sign=true` → `EventType=APPROVAL_GRANTED`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`、`Approval_Method=LOCAL_GRANT`。
-  - `Local_Grant_Status=REJECTED:<REASON>` → `EventType=ISSUANCE_FAILED`，且 `Auto_Sign` 不能为 `true`。
+  - `Local_Grant_Status=REJECTED:<REASON>` → `Grant_ID`、`Grant_Type=LOCAL_GRANT`、`EventType=ISSUANCE_FAILED`，且 `Auto_Sign` 不能为 `true`。
   - 不新增 `Approval_Method=LOCAL_GRANT → Auto_Sign=true` 反向规则，保证 v1.3.0 遗留 `LOCAL_GRANT` 审计事件仍可校验。
   - `Approval_Assertion_Verified` / `Approval_Authenticated_At` 仅用于人类审批方法；`LOCAL_GRANT` 省略。
 - **审计事实源**：CA 是 LocalGrant / auto-sign 审批审计的唯一事实源；客户端不再产生 approval/grant 审计事件。
