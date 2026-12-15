@@ -6,11 +6,12 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.3.0` |
-| OpenAPI `info.version` | `1.3.0` |
+| 契约 tag | `contract-v1.4.0` |
+| OpenAPI `info.version` | `1.4.0` |
 | 审计事件 `SchemaVersion` | `1.0` |
+| 设备生命周期事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
-| 冻结日期 | 2026-12-12 |
+| 冻结日期 | 2026-12-15 |
 | 路径版本 | `/v1` |
 
 冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag。
@@ -108,14 +109,31 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.3.0` tag。
+1. 从本契约仓库检出 `contract-v1.4.0` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. v1.3.0 变更摘要
+## 6. v1.4.0 变更摘要
+
+- **Additive only**：所有既有字段、必填性、枚举值与 `SchemaVersion=1.0` 保持不变；v1.3.0 客户端仍可通过校验。
+- **AuditEvent 新增可选字段**：`Grant_ID`（Uuid）、`Grant_Type`（enum `LOCAL_GRANT`）、`Local_Grant_Status`（`^(VERIFIED|REJECTED:[A-Z0-9_]+)$`）、`Auto_Sign`（boolean）、`Approval_Assertion_Verified`（boolean）、`Approval_Authenticated_At`（Timestamp）。`EventType` 不新增 `LOCAL_GRANT` / `AUTO_SIGN` 值。
+- **审计条件规则（仅向前规则）**：
+  - `Grant_ID` 存在 → `Grant_Type` 与 `Local_Grant_Status` 必填。
+  - `Auto_Sign=true` → `EventType=APPROVAL_GRANTED`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`、`Approval_Method=LOCAL_GRANT`。
+  - `Local_Grant_Status=REJECTED:<REASON>` → `EventType=ISSUANCE_FAILED`，且 `Auto_Sign` 不能为 `true`。
+  - 不新增 `Approval_Method=LOCAL_GRANT → Auto_Sign=true` 反向规则，保证 v1.3.0 遗留 `LOCAL_GRANT` 审计事件仍可校验。
+  - `Approval_Assertion_Verified` / `Approval_Authenticated_At` 仅用于人类审批方法；`LOCAL_GRANT` 省略。
+- **审计事实源**：CA 是 LocalGrant / auto-sign 审批审计的唯一事实源；客户端不再产生 approval/grant 审计事件。
+- **设备生命周期事件流**：新增 `schemas/device-lifecycle-event.schema.json`（`SchemaVersion=1.0`，`DEVICE_ENROLLED` / `DEVICE_REVOKED` / `APPROVAL_CAPABILITY_REVOKED`，严格可选 `Details`）与 `$defs.DeviceLifecycleEventList`；新增 `GET /v1/devices/{device_uuid}/events`（`limit` 1–200 默认 50、`cursor`、newest first，非法 `limit`/游标返回 400）。独立于证书 `AuditEvent`。
+- **设备状态接口**：新增 `schemas/device-status.schema.json` 与 `GET /v1/devices/{device_uuid}`（裸 `DeviceStatus` 对象，`revision` 供乐观 UI，时间字段可空，阈值默认 60 天/30 天；不提供心跳写入接口）。
+- **设备接口认证**：两个 GET 接口均为 `{mtls+deviceToken}` 或 `{mtls+adminToken}`；设备令牌只能查自身（非自身返回 404），管理令牌可查任意设备；标准 `400/401/403/404/429/503`。
+- **LocalGrant 限制说明**：1–1440 分钟、默认 15、最大 24h；锁屏/退出/重启清除；启用 auto-sign 需二次确认 + 再认证，解锁/恢复再认证（不要求每次签发再认证）；CA 验签器需强制 `0 < expires_at - issued_at <= 24h`（CA 实现跟进）。
+- **下游同步**：CA 与 Windows/Linux/Android 需重新生成 Go/C# 类型（Android 后置），CA 实现新审计字段/条件校验、设备状态与事件接口、LocalGrant 24h 上限校验；客户端停止产生 approval/grant 审计事件，接入设备状态/事件接口，并实现 LocalGrant 清除与再认证行为。
+
+### v1.3.0
 
 - 规范性澄清 `AuditEventBatch` 的 canonicalization：payload 仅 `{batch_id,device_uuid,sent_at,events}`，签名排除，events 保持 wire order，时间戳 UTC `RFC3339Nano`，canonical JSON 采用 RFC 8785 JCS 等价规则。
 - `batch_hash = SHA256(canonical_bytes)`；设备签名覆盖 canonical bytes，不是 hex hash。同一 batch/event 的不同内容按冲突处理。

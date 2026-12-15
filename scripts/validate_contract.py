@@ -39,6 +39,9 @@ CASES = [
     ("audit-batch.schema.json", "audit-batch.json"),
     ("local-grant.schema.json", "local-grant.json"),
     ("certificate-request.schema.json", "certificate-request.local-grant.json"),
+    ("audit-event.schema.json", "audit-event.local-grant.json"),
+    ("device-lifecycle-event.schema.json", "device-lifecycle-event.json"),
+    ("device-status.schema.json", "device-status.json"),
 ]
 
 INVALID_CASES = [
@@ -46,6 +49,8 @@ INVALID_CASES = [
     ("local-grant.schema.json", "invalid/local-grant.missing-target.json"),
     ("audit-event.schema.json", "invalid/audit-event.routing-denied-approved-at.json"),
     ("audit-event.schema.json", "invalid/audit-event.routing-denied-missing-attempt.json"),
+    ("audit-event.schema.json", "invalid/audit-event.auto-sign-without-grant.json"),
+    ("audit-event.schema.json", "invalid/audit-event.rejected-grant-approved.json"),
 ]
 
 # These examples are structurally valid JSON Schema instances but must be
