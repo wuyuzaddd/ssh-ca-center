@@ -44,7 +44,10 @@
 - [ ] 预签发 BreakGlass 证书的**签发审批**规则：是否每次续期都要人工批准，还是绑定一个有时限的 emergency entitlement。
 - [x] `LocalGrant` 审计契约：已在契约 v1.4.0（wuyuzaddd/ssh-ca-center#113）解决。CA 是 approval/grant 审计唯一事实源，客户端不写 approval/grant 事件；`AuditEvent` 新增可选 `Grant_ID` / `Grant_Type=LOCAL_GRANT` / `Local_Grant_Status` / `Auto_Sign` / `Approval_Assertion_Verified` / `Approval_Authenticated_At` 及向前条件规则；`LocalGrant` 限制为 1–1440 分钟、默认 15、最大 24h，锁屏/退出/重启清除。（2026-12-15 S10）
 - [ ] **CA 跟进（LocalGrant 审计与设备接口）**：实现 `AuditEvent` 新字段与条件校验（含 `REJECTED:<REASON>` → `ISSUANCE_FAILED`）；在 LocalGrant 验签器强制 `0 < expires_at - issued_at <= 24h`；实现 `GET /v1/devices/{device_uuid}` 与 `GET /v1/devices/{device_uuid}/events`（自查询/管理查询、非自身 404、分页与 400）及独立 `DeviceLifecycleEvent` 存储。
-- [ ] **客户端跟进（LocalGrant 与设备状态/事件）**：停止产生 approval/grant 审计事件；实现 LocalGrant 1–1440 分钟默认 15 最大 24h、锁屏/退出/重启清除、auto-sign 二次确认+再认证、解锁/恢复再认证；接入 `GET /v1/devices/{device_uuid}` 与 `/events`（乐观刷新/生命周期展示）。
+- [x] **客户端跟进（LocalGrant 与设备状态/事件）**：停止产生 approval/grant 审计事件；实现 LocalGrant 1–1440 分钟默认 15 最大 24h、锁屏/退出/重启清除、auto-sign 二次确认+再认证、解锁/恢复再认证；接入 `GET /v1/devices/{device_uuid}` 与 `/events`（乐观刷新/生命周期展示）。（2026-12-15 S11，Linux 侧已完成；Windows/Android 侧随后续客户端里程碑落地）
+- [ ] **S12：BreakGlass 缓存证书与 Emergency CA（v1.1 可选）**：CA 与客户端均未实现；需专用应急密钥、加密缓存、6h 续期、24h 再认证、离线激活与 KRL 撤销。
+- [ ] **macOS 客户端**：S11 不修改 macOS app，macOS CI 仍为手动触发（`run_macos=true`），不要求默认 CI 绿。
+- [ ] **真实目标机 sshd 人工验收**：CI 已显式执行本地临时 sshd 的真实 ssh/agent/`CertificateFile` 用例并在 SKIP 时失败；仍需在真实目标机上完成一次人工端到端验收。
 - [ ] KRL 自动生成与分发 SLA、CA key 轮换自动化的触发条件。
 - [ ] CA 公钥 bundle 是否需要离线根签名，还是只依赖 mTLS。
 - [ ] 服务账号 workload identity 的具体凭证（mTLS/SPIFFE/CMDB token）。
@@ -61,7 +64,7 @@
 - [ ] 下游仓库接入生成类型，并在 CI 增加“重新生成无差异”门禁（CA、Windows、Linux；Android 后置）。
 - [ ] 为 `docs/architecture.md` 与 `docs/data-dictionary.md` 增加契约变更检查。
 - [ ] 增加审计事件哈希链与离线验签工具。
-- [ ] 增加“证书申请 → 审批 → 签发 → 安装 agent → SSH 连接”的端到端测试。
+- [x] 增加“证书申请 → 审批 → 签发 → 安装 agent → SSH 连接”的端到端测试。（2026-12-15 S11：`internal/e2e`/`internal/daemon/s11_9_test.go` 覆盖审批→签发→agent，真实 ssh/sshd 用例在 CI 显式执行；真实目标机人工验收仍见上）
+- [x] 增加 Windows/Linux/Android 三端审计字段一致性测试（Linux/Windows 以 v1.4.0 schema + golden fixtures + 共享 `client-audit-fields.json` 全量列表校验，含 `request_cancelled`/`request_expired`；Android 随后续里程碑）。（2026-12-15 S11）
 - [ ] 增加“直连 / 跳板 / 降级 App_Context”三条审计场景的集成测试。
 - [ ] 增加 CA 公钥轮换四阶段的演练脚本与回滚测试。
-- [ ] 增加 Windows/Linux/Android 三端审计字段一致性测试。
