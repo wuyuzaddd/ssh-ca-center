@@ -18,13 +18,13 @@
 | 审批能力 | 只有 GUI 客户端可审批；默认自己批自己；headless 通过 `Approver_Device_UUID` 路由到 GUI；15s 无响应可按策略向同 Subject 其他 GUI 开放 |
 | 审批人数 | `required_approvals` 可配 0/1/2，默认 1；双人要求两个不同的人且至少一人非发起人；单设备模式只允许 1 人审批 |
 | 审批设备生命周期 | 默认审批设备可永久；变更需再认证；60 天无审批或 30 天无心跳自动撤销审批能力 |
-| 本地免审批 | `LocalGrant` 作用域为设备+进程+目标+Principal+公钥指纹，1–1440 分钟，默认 15，锁屏/退出/重启清除 |
+| 本地免审批 | `LocalGrant` 作用域为设备+进程+目标+Principal+公钥指纹，1–1440 分钟，默认 15，最大 24h，锁屏/退出/重启清除；启用 auto-sign 需二次确认 + 再认证，解锁/恢复再认证（不要求每次签发再认证） |
 | 离线能力 | 离线不得签发新证书；仅可使用未过期证书；BreakGlass 使用预签发缓存证书（专用密钥，默认 24h、最大 7d、最多 5 目标） |
 | Emergency CA | v1.1 可选，仅在缓存过期/未覆盖时启用；离线私钥 + 双人物理授权，TTL ≤ 15 分钟 |
 | 时间参数 | 证书默认 5 分钟、最大 1 小时（以 Schema 为准）；审批窗口 2 分钟；可策略覆盖 |
 | 策略 | `PolicyProvider` 接口；内置 YAML 默认，OPA 可选运行时，IdP/CMDB 提供属性；失败 fail-closed |
 | 签名后端 | 开发用文件/ssh-agent；生产首选 OpenBao Transit；保留 GCP KMS；PKCS#11 后续 |
-| 审计 | CA 为授权/签发事实源，目标机 sshd 记录真实连接；桌面审计批量上传；默认本地 30 天、CA 热存 1 年、WORM 7 年 |
+| 审计 | CA 为授权/签发及 LocalGrant/auto-sign 审批审计的唯一事实源，客户端不写 approval/grant 事件；目标机 sshd 记录真实连接；桌面审计批量上传；默认本地 30 天、CA 热存 1 年、WORM 7 年 |
 | 推送 | v1 轮询 + 25s 长轮询；WebSocket/SSE 和本地 relay 后续（见 TODO） |
 | 设备注册 | `POST /v1/devices/enroll`：MDM/CMDB 一次性 token + CSR；CA 决定 `approval_capable`；`POST /v1/devices/{uuid}/revoke` 联动审批权、证书、KRL、缓存 |
 | 审计上传 | `POST /v1/audit/events`：设备签名、批量 ≤500、幂等、本地缓冲 7 天；CA 只写 WORM，不提供查询 |
@@ -148,6 +148,8 @@ Target B sshd（只信任 CA 公钥）
 
 审批路由（routing/eligibility）拒绝使用独立审计事件 `APPROVAL_ROUTING_DENIED`，记录已经认证的审批人尝试决策但设备/Subject、fallback 或第二审批人路由不被允许的情况。该事件**不是**一次审批决策：它不改变申请状态（仍为 `PENDING`），不复用 `APPROVAL_DENIED`，也不使用 `ApprovedAt`/`Decision_Reason`；尝试时间写入 `AttemptedAt`，拒绝原因写入稳定机器码 `Routing_Denial_Reason`，prose 仅进服务日志。发射范围仅限 decide-time 每次 attempt 一条；pending list 静默过滤，不发事件、不写 routing-denial 日志，避免逐行 hash-chain 增长与请求枚举；单条 detail 只写日志。字段见[数据字典 §4](data-dictionary.md#4-审计事件-auditevent)。
 
+**CA 是 LocalGrant / auto-sign 审批审计的唯一事实源**：客户端不再产生 approval/grant 审计事件，只提交签名后的 `LocalGrant`；CA 在 `AuditEvent` 中使用 `Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status`、`Auto_Sign` 等扁平可选字段记录验证结果（`VERIFIED` 或 `REJECTED:<REASON>`）。设备注册/撤销/审批能力撤销属于独立的 `DeviceLifecycleEvent` 事件流，不写入证书 `AuditEvent`。
+
 ### 3.3 两种连接场景
 
 | 场景 | ConnectionMode | Initiator | TransportHop | Target | App_Context |
@@ -217,7 +219,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 - **审批能力**：只有 `WINDOWS_GUI` / `LINUX_GUI` / `ANDROID_GUI` 且 `approval_capable=true` 的设备能审批；Linux headless 只能发起和轮询。
 - **路由**：GUI 默认自己批自己；headless 必须带 `Approver_Device_UUID`，或由策略解析默认 GUI。指定设备 15 秒未处理，可按策略向同 Subject 的其他 GUI 开放。
 - **设备生命周期**：默认审批设备可永久，但变更需再认证；60 天无审批或 30 天无心跳自动撤销审批能力，需 CA 管理员或另一台 GUI 重新指定。
-- **本地授权**：`LocalGrant` 作用域为设备+进程实例+Target+Principal+公钥指纹，1–1440 分钟可配，默认 15；锁屏/退出/重启即失效。v1 的进程实例由 GUI 本地强制，CA 只验签、不比较请求侧进程；强进程绑定（OS/TPM attestation）列入 v2。自动签发模式是它的预设，不改变证书 TTL。零审批 auto-sign 的 `APPROVAL_GRANTED` 审计使用 `Approval_Method=LOCAL_GRANT`、请求 Subject/设备与 `ApprovedAt`，明确不是人类审批；客户端不得发送该枚举值。
+- **本地授权**：`LocalGrant` 作用域为设备+进程实例+Target+Principal+公钥指纹，1–1440 分钟可配，默认 15，最大 24h；锁屏/退出/重启即失效。启用 auto-sign 需显式二次确认并再认证，解锁/恢复再认证，不要求每次签发再认证。v1 的进程实例由 GUI 本地强制，CA 只验签、不比较请求侧进程；强进程绑定（OS/TPM attestation）列入 v2。自动签发模式是它的预设，不改变证书 TTL。零审批 auto-sign 由 CA 写入 `APPROVAL_GRANTED` 审计：`Approval_Method=LOCAL_GRANT`、请求 Subject/设备、`ApprovedAt`、`Auto_Sign=true`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`；拒绝的 grant 写 `ISSUANCE_FAILED` + `REJECTED:<REASON>`。客户端是审批/授权审计的消费者而非产生者，也不得发送 `LOCAL_GRANT` 审批枚举值。CA 验签器强制 `0 < expires_at - issued_at <= 24h`（CA 实现跟进）。
 - **审批人数**：`required_approvals` 0/1/2，默认 1；双人要求两个不同 Subject 且至少一人非发起人。`SINGLE_DEVICE` 模式只允许 1 人审批，并在审计中标记例外。
 
 ### 4.5 离线与 BreakGlass
@@ -243,6 +245,8 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 | 4 | `GET` | `/v1/ca/public-keys` | 全量拉取受信 CA 公钥及状态 | `deviceToken` + mTLS |
 | 5 | `GET` | `/v1/revocations/krl` | 拉取 OpenSSH KRL（支撑吊销闭环） | `deviceToken` + mTLS |
 | 6 | `POST` | `/v1/devices/enroll` | 一次性 token 注册设备、签发 mTLS 证书与 device token | `enrollmentToken` |
+| 6a | `GET` | `/v1/devices/{device_uuid}` | 查询设备状态（自查询或管理查询） | `deviceToken` 或 `adminToken` + mTLS |
+| 6b | `GET` | `/v1/devices/{device_uuid}/events` | 查询设备生命周期事件流（游标分页） | `deviceToken` 或 `adminToken` + mTLS |
 | 7 | `POST` | `/v1/devices/{device_uuid}/revoke` | 撤销设备、审批能力、未过期证书与 BreakGlass 缓存 | `adminToken` + mTLS |
 | 8 | `POST` | `/v1/audit/events` | 设备批量上传审计事件，CA 落 WORM | `deviceToken` + mTLS |
 
@@ -508,6 +512,13 @@ CLI 收敛要求：按 `fingerprint_sha256` 去重；原子写入；保留至少
 
 返回 `application/octet-stream`（OpenSSH KRL 二进制），响应头包含 `ETag`、`X-KRL-Version`、`X-KRL-Generated-At`；`304` 表示无需更新。KRL 用于紧急吊销，不能因“证书只有 5~60 分钟”而省略。
 
+### 5.6 设备状态与生命周期事件：`GET /v1/devices/{device_uuid}` / `GET /v1/devices/{device_uuid}/events`
+
+- 两个接口认证均为 `{mtls+deviceToken}` 或 `{mtls+adminToken}`；设备令牌只能查询自身设备（非自身返回 404），管理令牌可查询任意设备。
+- 状态接口返回裸 `DeviceStatus`（`revision` 供乐观 UI；时间字段可空；审批空闲阈值默认 60 天、心跳阈值默认 30 天）；v1 不提供心跳写入接口。
+- 事件接口返回独立于证书 `AuditEvent` 的 `DeviceLifecycleEventList`（`DEVICE_ENROLLED` / `DEVICE_REVOKED` / `APPROVAL_CAPABILITY_REVOKED`，严格可选 `Details`），newest first，`limit` 1–200 默认 50，`cursor` 分页；非法 `limit`/游标返回 400。
+- 标准错误响应：`400/401/403/404/429/503`。字段定义见[数据字典 §13.4–§13.5](data-dictionary.md#134-设备状态-devicestatus)。
+
 ---
 
 ## 6. 契约设计决策
@@ -634,6 +645,8 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | [`schemas/ca-public-key.schema.json`](../schemas/ca-public-key.schema.json) | CA 公钥 bundle |
 | [`schemas/problem.schema.json`](../schemas/problem.schema.json) | RFC 9457 错误响应 |
 | [`schemas/device-enrollment.schema.json`](../schemas/device-enrollment.schema.json) | 设备注册、mTLS 签发、设备撤销 |
+| [`schemas/device-status.schema.json`](../schemas/device-status.schema.json) | 设备状态单查接口响应 |
+| [`schemas/device-lifecycle-event.schema.json`](../schemas/device-lifecycle-event.schema.json) | 设备生命周期事件流与列表包装 |
 | [`schemas/audit-batch.schema.json`](../schemas/audit-batch.schema.json) | 设备审计事件批量上传 |
 | [`models/go/contracts.go`](../models/go/contracts.go) | Go 数据模型定义（无路由实现） |
 | [`schemas/examples/`](../schemas/examples/) | 合法/非法样例，用于 CI 校验 |

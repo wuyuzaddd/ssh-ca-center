@@ -131,6 +131,23 @@ const (
 	AuthMethodLocalGrant   AuthMethod = "LOCAL_GRANT"
 )
 
+// GrantType identifies the type of local grant recorded in AuditEvent.
+type GrantType string
+
+const (
+	GrantTypeLocalGrant GrantType = "LOCAL_GRANT"
+)
+
+// DeviceLifecycleEventType identifies device lifecycle stream events. These are
+// stored separately from certificate AuditEvent.
+type DeviceLifecycleEventType string
+
+const (
+	DeviceLifecycleEventDeviceEnrolled            DeviceLifecycleEventType = "DEVICE_ENROLLED"
+	DeviceLifecycleEventDeviceRevoked             DeviceLifecycleEventType = "DEVICE_REVOKED"
+	DeviceLifecycleEventApprovalCapabilityRevoked DeviceLifecycleEventType = "APPROVAL_CAPABILITY_REVOKED"
+)
+
 // CAKeyStatus controls whether a CA key may sign and whether its certificates
 // are still accepted by target hosts.
 type CAKeyStatus string
@@ -359,14 +376,20 @@ type AuditEvent struct {
 	CertificateValidAfter  *time.Time `json:"Certificate_Valid_After,omitempty"`
 	CertificateValidBefore *time.Time `json:"Certificate_Valid_Before,omitempty"`
 
-	ApproverUUID            *UUID      `json:"Approver_UUID,omitempty"`
-	ApproverAccount         string     `json:"Approver_Account,omitempty"`
-	ApprovalMethod          AuthMethod `json:"Approval_Method,omitempty"`
-	ApprovedAt              *time.Time `json:"ApprovedAt,omitempty"`
-	AttemptedAt             *time.Time `json:"AttemptedAt,omitempty"`
-	DecisionReason          string     `json:"Decision_Reason,omitempty"`
-	RoutingDenialReason     string     `json:"Routing_Denial_Reason,omitempty"`
-	RememberedAuthorization *bool      `json:"Remembered_Authorization,omitempty"`
+	ApproverUUID              *UUID      `json:"Approver_UUID,omitempty"`
+	ApproverAccount           string     `json:"Approver_Account,omitempty"`
+	ApprovalMethod            AuthMethod `json:"Approval_Method,omitempty"`
+	ApprovedAt                *time.Time `json:"ApprovedAt,omitempty"`
+	GrantID                   *UUID      `json:"Grant_ID,omitempty"`
+	GrantType                 GrantType  `json:"Grant_Type,omitempty"`
+	LocalGrantStatus          string     `json:"Local_Grant_Status,omitempty"`
+	AutoSign                  *bool      `json:"Auto_Sign,omitempty"`
+	ApprovalAssertionVerified *bool      `json:"Approval_Assertion_Verified,omitempty"`
+	ApprovalAuthenticatedAt   *time.Time `json:"Approval_Authenticated_At,omitempty"`
+	AttemptedAt               *time.Time `json:"AttemptedAt,omitempty"`
+	DecisionReason            string     `json:"Decision_Reason,omitempty"`
+	RoutingDenialReason       string     `json:"Routing_Denial_Reason,omitempty"`
+	RememberedAuthorization   *bool      `json:"Remembered_Authorization,omitempty"`
 
 	PolicyID       string         `json:"Policy_ID,omitempty"`
 	PolicyDecision PolicyDecision `json:"Policy_Decision,omitempty"`
@@ -656,6 +679,67 @@ type DeviceRevocationResponse struct {
 	ApprovalCapable     bool      `json:"approval_capable"` // always false
 	CertificatesRevoked int       `json:"certificates_revoked"`
 	KRLVersionPending   bool      `json:"krl_version_pending"`
+}
+
+// DeviceStatus is the GET /v1/devices/{device_uuid} response. Device tokens
+// may query only their own device; admin tokens may query any device.
+type DeviceStatus struct {
+	DeviceUUID                      UUID       `json:"device_uuid"`
+	SubjectUUID                     UUID       `json:"subject_uuid"`
+	SubjectAccount                  *string    `json:"subject_account,omitempty"`
+	ClientType                      ClientType `json:"client_type"`
+	Platform                        Platform   `json:"platform"`
+	Hostname                        string     `json:"hostname"`
+	ApprovalCapable                 bool       `json:"approval_capable"`
+	ApprovalRevokedAt               *time.Time `json:"approval_revoked_at,omitempty"`
+	LastSeenAt                      *time.Time `json:"last_seen_at,omitempty"`
+	LastApprovalAt                  *time.Time `json:"last_approval_at,omitempty"`
+	RevokedAt                       *time.Time `json:"revoked_at,omitempty"`
+	RevocationReason                *string    `json:"revocation_reason,omitempty"`
+	Revision                        int        `json:"revision"`
+	CreatedAt                       time.Time  `json:"created_at"`
+	UpdatedAt                       time.Time  `json:"updated_at"`
+	ApprovalIdleRevokeAfterSeconds  int        `json:"approval_idle_revoke_after_seconds"`
+	HeartbeatIdleRevokeAfterSeconds int        `json:"heartbeat_idle_revoke_after_seconds"`
+}
+
+// DeviceLifecycleEvent is an immutable device lifecycle event. It is a separate
+// stream from certificate AuditEvent and is returned by
+// GET /v1/devices/{device_uuid}/events.
+type DeviceLifecycleEvent struct {
+	SchemaVersion string                       `json:"SchemaVersion"`
+	EventID       UUID                         `json:"EventID"`
+	DeviceUUID    UUID                         `json:"DeviceUUID"`
+	SubjectUUID   UUID                         `json:"SubjectUUID"`
+	EventType     DeviceLifecycleEventType     `json:"EventType"`
+	Actor         string                       `json:"Actor"`
+	Reason        string                       `json:"Reason"`
+	EventTime     time.Time                    `json:"EventTime"`
+	RecordedAt    time.Time                    `json:"RecordedAt"`
+	RequestID     *UUID                        `json:"RequestID,omitempty"`
+	Details       *DeviceLifecycleEventDetails `json:"Details,omitempty"`
+}
+
+// DeviceLifecycleEventDetails is the strict optional Details object on a
+// DeviceLifecycleEvent. All members are optional.
+type DeviceLifecycleEventDetails struct {
+	ClientType              ClientType `json:"client_type,omitempty"`
+	Platform                Platform   `json:"platform,omitempty"`
+	Hostname                string     `json:"hostname,omitempty"`
+	ApprovalCapable         *bool      `json:"approval_capable,omitempty"`
+	ApproverTokenTTLSeconds *int       `json:"approver_token_ttl_seconds,omitempty"`
+	LastSeenAt              *time.Time `json:"last_seen_at,omitempty"`
+	LastApprovalAt          *time.Time `json:"last_approval_at,omitempty"`
+	ApprovalRevokedAt       *time.Time `json:"approval_revoked_at,omitempty"`
+	RevocationReason        string     `json:"revocation_reason,omitempty"`
+	RevokedBy               string     `json:"revoked_by,omitempty"`
+}
+
+// DeviceLifecycleEventList is the GET /v1/devices/{device_uuid}/events response.
+type DeviceLifecycleEventList struct {
+	Items      []DeviceLifecycleEvent `json:"items"`
+	NextCursor *string                `json:"next_cursor"`
+	ServerTime time.Time              `json:"server_time"`
 }
 
 // ---------------------------------------------------------------- audit -----

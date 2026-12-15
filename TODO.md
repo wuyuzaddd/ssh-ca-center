@@ -42,14 +42,16 @@
 - [x] 设备注册 API：已锁定为 `POST /v1/devices/enroll`，MDM/CMDB 一次性 token + CSR，CA 决定 `client_type`/`approval_capable`；撤销为 `POST /v1/devices/{device_uuid}/revoke`，详见 architecture 与 S2。（2026-12-09 S0）
 - [ ] `Approver_Device_UUID` 的默认解析规则与审批兜底策略如何写入 `PolicyProvider`。
 - [ ] 预签发 BreakGlass 证书的**签发审批**规则：是否每次续期都要人工批准，还是绑定一个有时限的 emergency entitlement。
-- [ ] `LocalGrant` 审计契约：v1.0.0 未定义 `grant_id`、进程身份与 `LOCAL_GRANT` / `AUTO_SIGN` 事件字段；需在 S10 前决定是扩展 `AuditEvent` 还是由客户端审计批次承载，并同步 Schema/OpenAPI/模型/样例。
+- [x] `LocalGrant` 审计契约：已在契约 v1.4.0（wuyuzaddd/ssh-ca-center#113）解决。CA 是 approval/grant 审计唯一事实源，客户端不写 approval/grant 事件；`AuditEvent` 新增可选 `Grant_ID` / `Grant_Type=LOCAL_GRANT` / `Local_Grant_Status` / `Auto_Sign` / `Approval_Assertion_Verified` / `Approval_Authenticated_At` 及向前条件规则；`LocalGrant` 限制为 1–1440 分钟、默认 15、最大 24h，锁屏/退出/重启清除。（2026-12-15 S10）
+- [ ] **CA 跟进（LocalGrant 审计与设备接口）**：实现 `AuditEvent` 新字段与条件校验（含 `REJECTED:<REASON>` → `ISSUANCE_FAILED`）；在 LocalGrant 验签器强制 `0 < expires_at - issued_at <= 24h`；实现 `GET /v1/devices/{device_uuid}` 与 `GET /v1/devices/{device_uuid}/events`（自查询/管理查询、非自身 404、分页与 400）及独立 `DeviceLifecycleEvent` 存储。
+- [ ] **客户端跟进（LocalGrant 与设备状态/事件）**：停止产生 approval/grant 审计事件；实现 LocalGrant 1–1440 分钟默认 15 最大 24h、锁屏/退出/重启清除、auto-sign 二次确认+再认证、解锁/恢复再认证；接入 `GET /v1/devices/{device_uuid}` 与 `/events`（乐观刷新/生命周期展示）。
 - [ ] KRL 自动生成与分发 SLA、CA key 轮换自动化的触发条件。
 - [ ] CA 公钥 bundle 是否需要离线根签名，还是只依赖 mTLS。
 - [ ] 服务账号 workload identity 的具体凭证（mTLS/SPIFFE/CMDB token）。
 - [ ] Linux GUI 的最终框架（Avalonia/GTK/Wails）与 daemon 本地协议。
 - [ ] Android SSH 库选型与 OpenSSH 证书支持验证。
 - [ ] 设备注册/撤销后的审批路由与缓存证书清理。
-- [ ] **设备管理审计事件契约**：`AuditEvent.EventType` 目前只有证书申请/审批/签发/吊销事件，没有 `DEVICE_ENROLLED` / `DEVICE_REVOKED` / `APPROVAL_CAPABILITY_REVOKED`。S2 暂存于 CA 内部 `device_events` 表，并在撤销时逐序列号写 `CERTIFICATE_REVOKED`。S7 前需决定是扩展 `AuditEvent`（同步 Schema/OpenAPI/Go/C#/Kotlin/样例/文档并升契约版本）还是由独立管理审计流承载。
+- [x] **设备管理审计事件契约**：已在契约 v1.4.0（wuyuzaddd/ssh-ca-center#113）解决为独立设备生命周期事件流（`DeviceLifecycleEvent`：`DEVICE_ENROLLED` / `DEVICE_REVOKED` / `APPROVAL_CAPABILITY_REVOKED` + `DeviceLifecycleEventList`），不并入证书 `AuditEvent`；配套设备状态单查接口 `DeviceStatus`。（2026-12-15 S10）
 - [ ] 审计事件哈希链、离线验签与 WORM 验真工具。
 
 ## 工程化事项

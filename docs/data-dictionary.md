@@ -80,9 +80,16 @@ CA 可将选项进一步收紧；最终生效值以签发响应 `extensions` 为
 | `principal` | `Principal` | 是 | 必须与请求的 Principal 一致 |
 | `public_key_fingerprint_sha256` | fingerprint | 是 | 必须与请求公钥指纹一致 |
 | `issued_at` | timestamp | 是 | 签发时间 |
-| `expires_at` | timestamp | 是 | 过期时间，必须晚于 `issued_at` |
+| `expires_at` | timestamp | 是 | 过期时间；必须晚于 `issued_at`，且有效期 1–1440 分钟（最大 24h） |
 | `signature` | string(base64) | 是 | 设备密钥对 canonical payload 的签名 |
 | `signature_key_id` | string | 否 | 签名密钥标识 |
+
+限制与生命周期：
+
+- 有效期 1–1440 分钟；默认 15 分钟，最大 24h。
+- 锁屏、退出（logout）、重启或手动撤销时客户端必须清除授权，不得跨重启持久化。
+- 启用 auto-sign 需要显式二次确认并再认证；解锁/恢复时再认证；不要求每次签发都再认证。
+- CA 验签器必须校验 `0 < expires_at - issued_at <= 24h`（CA 实现跟进）。
 
 Canonical payload（UTF-8）：
 
@@ -168,10 +175,10 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 `LocalGrant` 是客户端本地的免审批授权，不是服务端长期授权：
 
 - 作用域：`(Device_UUID, Process_Identity, Target_UUID, Principal, PublicKey_Fingerprint)`。v1 的 `Process_Identity` 由 GUI 本地强制；CA 没有请求侧进程字段，只验证它被签名覆盖，不能 attest 进程。强进程绑定（OS/TPM attestation）属于 v2。
-- 时长：1–1440 分钟可配置，默认 15 分钟；不得跨重启持久化。
-- 锁屏、空闲锁定、退出、手动撤销即清除。
-- “自动签发模式”是 `LocalGrant` 的预设，不改变 CA 策略，也不允许离线签发。
-- 客户端必须产生 `LOCAL_GRANT` / `AUTO_SIGN` 审计，并使用 v1.1.0 的 `local_grant` 契约（含 `grant_id`、进程身份和签名）；证书 TTL 仍由策略裁剪。
+- 时长：1–1440 分钟可配置，默认 15 分钟，最大 24h；CA 验签器校验 `0 < expires_at - issued_at <= 24h`（CA 实现跟进）。
+- 锁屏、空闲锁定、退出、重启、手动撤销即清除；不得跨重启持久化。
+- “自动签发模式”是 `LocalGrant` 的预设，不改变 CA 策略，也不允许离线签发。启用 auto-sign 需显式二次确认并再认证；解锁/恢复时再认证；不要求每次签发都再认证。
+- **CA 是 LocalGrant / auto-sign 审批审计的唯一事实源**；客户端不得产生 `LOCAL_GRANT` / `AUTO_SIGN` 审批或 grant 审计事件。客户端仍通过 v1.1.0 的 `local_grant` 对象提交已签名的授权（含 `grant_id`、进程身份和签名）；CA 在校验通过或拒绝时写入 `AuditEvent` 的 `Grant_*` / `Local_Grant_Status` / `Auto_Sign` 字段。证书 TTL 仍由策略裁剪。
 
 ### 3.3 BreakGlass 缓存证书
 
@@ -233,6 +240,12 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `Approver_Account` | string | 条件 | 审批事件必填 |
 | `Approval_Method` | enum | 条件 | 审批事件必填 |
 | `ApprovedAt` | timestamp | 条件 | 人工决策（`APPROVAL_GRANTED`/`APPROVAL_DENIED`）必填；`APPROVAL_ROUTING_DENIED` 不得使用 |
+| `Grant_ID` | `Uuid` | 条件 | LocalGrant 标识；出现时 `Grant_Type` 与 `Local_Grant_Status` 必填 |
+| `Grant_Type` | enum | 条件 | 仅 `LOCAL_GRANT`；`Grant_ID` 存在时必填 |
+| `Local_Grant_Status` | string | 条件 | `^(VERIFIED|REJECTED:[A-Z0-9_]+)$`；`REJECTED:*` 要求 `Grant_ID` + `Grant_Type=LOCAL_GRANT` + `EventType=ISSUANCE_FAILED` 且 `Auto_Sign` 不为 `true` |
+| `Auto_Sign` | boolean | 否 | `true` 表示 CA 生成的零审批 LocalGrant auto-sign；要求 `EventType=APPROVAL_GRANTED`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`、`Approval_Method=LOCAL_GRANT` |
+| `Approval_Assertion_Verified` | boolean | 否 | 人工审批断言是否验证通过；仅对人类审批方法有意义，`LOCAL_GRANT` 省略 |
+| `Approval_Authenticated_At` | timestamp | 否 | 人类审批人认证时间；仅对人类审批方法有意义，`LOCAL_GRANT` 省略 |
 | `AttemptedAt` | timestamp | 条件 | `APPROVAL_ROUTING_DENIED` 必填；审批尝试时间，不得用 `ApprovedAt` 代替 |
 | `Decision_Reason` | string | 否 | 人工决策理由，≤1024；路由拒绝原因使用 `Routing_Denial_Reason` |
 | `Routing_Denial_Reason` | string | 条件 | `APPROVAL_ROUTING_DENIED` 必填；稳定机器码 `^[A-Z][A-Z0-9_]{1,63}$`（当前 code：`APPROVER_ROUTING_DENIED`），≤64，不得写 prose |
@@ -246,16 +259,24 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `Prev_Record_Hash` | hex64 | 否 | 上一条记录哈希（哈希链） |
 | `Record_Hash` | hex64 | 否 | 本条记录哈希 |
 
+LocalGrant 审计条件规则（JSON Schema `allOf` 已编码）：
+
+- `Grant_ID` 存在 → `Grant_Type` 与 `Local_Grant_Status` 必填。
+- `Auto_Sign=true` → `EventType=APPROVAL_GRANTED`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`、`Approval_Method=LOCAL_GRANT`。
+- `Local_Grant_Status=REJECTED:<REASON>` → `Grant_ID` + `Grant_Type=LOCAL_GRANT` + `EventType=ISSUANCE_FAILED`，且 `Auto_Sign` 不得为 `true`。
+- 不定义 `Approval_Method=LOCAL_GRANT → Auto_Sign=true` 反向规则，v1.3.0 遗留事件仍可校验。
+- CA 是 approval/grant 审计唯一事实源；客户端不写 approval/grant 事件。设备生命周期事件见 §13.5，独立于 `AuditEvent`。
+
 ### 4.1 `EventType`
 
 | 值 | 触发点 |
 |---|---|
 | `REQUEST_RECEIVED` | 申请创建、进入 Pending |
-| `APPROVAL_GRANTED` | 人工批准，或零审批 auto-sign（`Approval_Method=LOCAL_GRANT`，Subject/设备来自请求，`ApprovedAt` 为签发授权时间） |
+| `APPROVAL_GRANTED` | 人工批准，或零审批 auto-sign（`Approval_Method=LOCAL_GRANT`，Subject/设备来自请求，`ApprovedAt` 为签发授权时间；auto-sign 同时带 `Auto_Sign=true`、`Grant_ID`、`Grant_Type=LOCAL_GRANT`、`Local_Grant_Status=VERIFIED`） |
 | `APPROVAL_DENIED` | 人工拒绝 |
 | `APPROVAL_ROUTING_DENIED` | decide-time 审批路由/eligibility 拒绝（不改变申请状态） |
 | `CERTIFICATE_ISSUED` | KMS 签名成功、证书落库 |
-| `ISSUANCE_FAILED` | 签名/策略失败 |
+| `ISSUANCE_FAILED` | 签名/策略失败，或 `Local_Grant_Status=REJECTED:<REASON>` 的 LocalGrant 拒绝 |
 | `REQUEST_EXPIRED` | 超过审批截止时间 |
 | `REQUEST_CANCELLED` | 调用方撤销 |
 | `CERTIFICATE_REVOKED` | 紧急吊销并进入 KRL |
@@ -469,6 +490,9 @@ RFC 9457 `application/problem+json`。
 | 22 | `LocalGrant` 不跨重启；锁屏/退出/撤销后必须失效 | 客户端状态 |
 | 23 | BreakGlass 缓存证书默认 24h、最大 7d、最多 5 个 Target；超出需策略显式放宽 | `TTL_OUT_OF_POLICY` |
 | 24 | 离线且无有效缓存证书时禁止签发；不得用本地 grant 绕过 CA 在线要求 | `SERVICE_UNAVAILABLE` |
+| 25 | `AuditEvent` LocalGrant 条件规则：`Grant_ID` → `Grant_Type`+`Local_Grant_Status`；`Auto_Sign=true` → `APPROVAL_GRANTED`+`Grant_ID`+`Grant_Type=LOCAL_GRANT`+`Local_Grant_Status=VERIFIED`+`Approval_Method=LOCAL_GRANT`；`REJECTED:*` → `Grant_ID`+`Grant_Type=LOCAL_GRANT`+`ISSUANCE_FAILED` 且 `Auto_Sign` 非 true | `VALIDATION_FAILED` |
+| 26 | `GET /v1/devices/{device_uuid}` 与 `/events`：设备令牌只能访问自身设备，非自身返回 404；管理令牌可访问任意设备；事件 `limit` 1–200、非法 `limit`/游标返回 400 | `FORBIDDEN` / `REQUEST_NOT_FOUND` / `VALIDATION_FAILED` |
+| 27 | LocalGrant 有效期 `0 < expires_at - issued_at <= 24h`；客户端 1–1440 分钟、默认 15、最大 24h，锁屏/退出/重启清除 | `VALIDATION_FAILED`（CA 跟进） |
 
 ---
 
@@ -568,6 +592,54 @@ ConnectionMode == DIRECT?
 - 清理 BreakGlass 缓存证书；
 - 通知该 Subject 的其他 GUI 设备和管理员；
 - 写管理审计事件，记录 reason、操作者和受影响证书数量。
+
+### 13.4 设备状态 `DeviceStatus`
+
+`GET /v1/devices/{device_uuid}` 返回裸 `DeviceStatus` 对象（无包装）。设备令牌只能查询自身设备，非自身返回 404；管理令牌可查询任意设备。v1 不提供心跳写入接口。
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `device_uuid` | `Uuid` | 是 | 设备 UUID |
+| `subject_uuid` | `Uuid` | 是 | 绑定 Subject |
+| `subject_account` | string/null | 否 | 账号；可空或省略 |
+| `client_type` | enum | 是 | 客户端类型 |
+| `platform` | enum | 是 | 平台 |
+| `hostname` | `Hostname` | 是 | 主机名 |
+| `approval_capable` | boolean | 是 | 当前审批能力 |
+| `approval_revoked_at` | timestamp/null | 否 | 审批能力撤销时间；未撤销为 `null` 或缺省 |
+| `last_seen_at` | timestamp/null | 否 | 最近心跳/活跃时间 |
+| `last_approval_at` | timestamp/null | 否 | 最近审批动作时间 |
+| `revoked_at` | timestamp/null | 否 | 设备撤销时间 |
+| `revocation_reason` | string/null | 否 | 撤销原因；≤1024 |
+| `revision` | integer | 是 | ≥0，单调递增，供 UI 乐观刷新 |
+| `created_at` | timestamp | 是 | 注册时间 |
+| `updated_at` | timestamp | 是 | 最近更新时间 |
+| `approval_idle_revoke_after_seconds` | integer | 是 | ≥0，默认 `5184000`（60 天） |
+| `heartbeat_idle_revoke_after_seconds` | integer | 是 | ≥0，默认 `2592000`（30 天） |
+
+### 13.5 设备生命周期事件流 `DeviceLifecycleEvent`
+
+独立于证书 `AuditEvent` 的设备生命周期事件流，由 `GET /v1/devices/{device_uuid}/events` 返回，按时间倒序（newest first）；`limit` 1–200 默认 50，`cursor` 游标分页，非法 `limit`/游标返回 400。设备令牌只能查询自身设备，非自身返回 404；管理令牌可查询任意设备。
+
+事件字段（`SchemaVersion=1.0`）：
+
+| 字段 | 类型 | 必填 | 说明 |
+|---|---|---|---|
+| `SchemaVersion` | const `"1.0"` | 是 | 事件 schema 版本 |
+| `EventID` | `Uuid` | 是 | 事件 ID |
+| `DeviceUUID` | `Uuid` | 是 | 设备 UUID |
+| `SubjectUUID` | `Uuid` | 是 | 绑定 Subject |
+| `EventType` | enum | 是 | `DEVICE_ENROLLED` / `DEVICE_REVOKED` / `APPROVAL_CAPABILITY_REVOKED` |
+| `Actor` | string | 是 | 1–256 字符，禁止 NUL/CR/LF |
+| `Reason` | string | 是 | 1–1024 字符，禁止 NUL/CR/LF |
+| `EventTime` | timestamp | 是 | 事件发生时间 |
+| `RecordedAt` | timestamp | 是 | 落盘时间 |
+| `RequestID` | `Uuid` | 否 | 关联的证书申请 ID |
+| `Details` | object | 否 | 严格对象，可省略或为空；全部字段可选 |
+
+`Details` 可选字段：`client_type`、`platform`、`hostname`、`approval_capable`、`approver_token_ttl_seconds`（整数 0–604800）、`last_seen_at`、`last_approval_at`、`approval_revoked_at`、`revocation_reason`（≤1024）、`revoked_by`（≤256）。未知字段被拒绝。
+
+列表响应 `DeviceLifecycleEventList`：`items[]`（最多 200 条）、`next_cursor`（必填，可为 `null`）、`server_time`（必填）。
 
 ---
 
