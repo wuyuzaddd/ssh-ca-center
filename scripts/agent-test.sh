@@ -30,6 +30,8 @@ run() {
 
 python3 scripts/validate_contract.py
 python3 scripts/check_links.py
+python3 scripts/check_docs_baseline.py
+python3 scripts/test_check_docs_baseline.py
 find scripts -maxdepth 1 -name '*.py' -print0 | xargs -0 -r python3 -m py_compile
 find scripts -maxdepth 1 -name '*.sh' -print0 | xargs -0 -r bash -n
 

@@ -57,7 +57,7 @@
 
 ## Implementation Decisions
 
-- **Contract-first**: OpenAPI + JSON Schema are the wire contract; Go/C#/Kotlin types are generated or synchronized. `contract-v1.0.0` is the current tag.
+- **Contract-first**: OpenAPI + JSON Schema are the wire contract; Go/C#/Kotlin types are generated or synchronized. 版本基线以 [`docs/CONTRACT-VERSION.md` §1](../docs/CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准。
 - **New CA service**: the `/v1` service is added to the existing CA repository; the legacy `/cert/requests` API is not restored. Signer and certificate-encoding code are reused.
 - **Trust root**: KMS/HSM holds the CA key. Development may use file/ssh-agent; production must use OpenBao Transit, GCP KMS or an HSM-backed Signer.
 - **State**: Postgres stores requests, approvals, devices, subjects, idempotency keys, audit outbox, CA keys, bundles, KRL versions and BreakGlass entitlements.
@@ -89,7 +89,7 @@
 - Android client in v1 (S14 after v1).
 - Server-push/WebSocket approval in v1 (polling only).
 - Full WebAuthn approval in v1 (device-signed approval + local biometrics; WebAuthn later).
-- Emergency CA in v1 (v1.1 optional).
+- Emergency CA in v1 (product v1.1 milestone optional, not a contract version).
 - Multi-tenant deployment in v1.
 - Session recording / command-level audit inside the target.
 - Host certificate issuance; host key trust remains separate.

@@ -21,7 +21,7 @@
 | 本地免审批 | `LocalGrant` 作用域为设备+进程+目标+Principal+公钥指纹，1–1440 分钟，默认 15，最大 24h，锁屏/退出/重启清除；启用 auto-sign 需二次确认 + 再认证，解锁/恢复再认证（不要求每次签发再认证） |
 | 离线能力 | 离线不得签发新证书；仅可使用未过期证书；BreakGlass 使用预签发缓存证书（专用密钥，推荐客户端/策略默认 24h、policy cap 默认 24h 最大 7d、最多 5 目标） |
 | BreakGlass 授权 | 管理员人工批准的限时 `BreakGlassEntitlement`（窗口 ≤15d）；有效 entitlement + 在线 CA + `break_glass_allowed` 下首次签发与 6h 续期不再逐次人工审批；`required_approvals` 不阻塞缓存证书；撤销进 KRL，过期停续期（ADR 0001） |
-| Emergency CA | 不进入 v1.5/v1，无端点；v1.1 可选后续（单独契约/tag）：仅在缓存过期/未覆盖时启用；离线 HSM/智能卡 + Shamir k-of-n + 双人物理授权，TTL ≤ 15 分钟 |
+| Emergency CA | 不进入 v1.5/v1，无端点；产品 v1.1 里程碑（非契约版本号）可选后续，未来启用需单独契约/tag：仅在缓存过期/未覆盖时启用；离线 HSM/智能卡 + Shamir k-of-n + 双人物理授权，TTL ≤ 15 分钟 |
 | 时间参数 | 证书默认 5 分钟、最大 1 小时（以 Schema 为准）；审批窗口 2 分钟；可策略覆盖 |
 | 策略 | `PolicyProvider` 接口；内置 YAML 默认，OPA 可选运行时，IdP/CMDB 提供属性；失败 fail-closed |
 | 签名后端 | 开发用文件/ssh-agent；生产首选 OpenBao Transit；保留 GCP KMS；PKCS#11 后续 |
@@ -231,7 +231,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 - **管理 API**：`POST /v1/break-glass/entitlements`（创建）、`GET /v1/break-glass/entitlements/{entitlement_id}`（设备 Subject 自读或管理员读）、`POST /v1/break-glass/entitlements/{entitlement_id}/revoke`（撤销）。创建/撤销为 `mtls+adminToken` + `Idempotency-Key`；撤销不新增 `AuditEvent` 类型，`approved_by`/`reason`/撤销信息保存在 entitlement 对象，CA 内部管理审计不写入 v1.5 `AuditEvent`。幂等：同 key+同体回放已存结果（含撤销后），同 key 不同体 409，已撤销后新 key 再撤销 409。
 - **缓存证书生命周期**：专用应急密钥存 OS Keystore/TPM/Keychain；`ttl_seconds` 必填，推荐客户端默认 `86400`，CA policy `break_glass_ttl_cap_seconds` 默认 `86400`（最大 604800），且证书 `not_after <= entitlement.not_after`；最多 5 个 Target；禁端口/agent/X11 转发；`IssuedCertificate` 在 `BREAK_GLASS_CACHE` 时必须携带 `break_glass_entitlement_id`（`STANDARD`/缺省禁止）。续期复用 `POST /v1/certificates`，无独立续期端点/`replaces_request_id`；entitlement 撤销把未过期缓存证书序列号加入 KRL；entitlement 过期停止续期（证书按 `not_after` 自然失效）；设备撤销沿用 `clear_break_glass_cache`。
 - **离线激活审计**：本地再认证 + reason + 显式确认后使用缓存证书，并在本地产生**单个** `EventType=BREAK_GLASS_ACTIVATION` 审计事件（`Activation_Result=SUCCEEDED|FAILED`、`Activation_Mode=OFFLINE`、`Request_Origin=BREAK_GLASS`、`Cached_Certificate_Serial`、`Reauth_Method` 非 `LOCAL_GRANT` 等）；失败事件必填 `Failure_Reason`；禁止 `Certificate_Serial`。批次由设备签名覆盖，不要求逐事件签名；`EventTime` 可历史，CA 校验 `EventTime <= RecordedAt <= batch.sent_at`，违规按事件 `VALIDATION_FAILED` 拒绝。恢复联网后补传审计；客户端不产生 approval/grant 审计。
-- **Emergency CA 延后**：不进入 v1.5/v1，不提供任何端点；仅在 `TODO.md` 记录为 v1.1 可选后续（离线 HSM/智能卡、Shamir k-of-n、双人物理授权、仅缓存过期/未覆盖目标时启用、TTL ≤ 15 分钟、单独契约/tag）。
+- **Emergency CA 延后**：不进入 v1.5/v1，不提供任何端点；仅在 `TODO.md` 记录为产品 v1.1 里程碑（非契约版本号）可选后续，未来启用需单独契约/tag（离线 HSM/智能卡、Shamir k-of-n、双人物理授权、仅缓存过期/未覆盖目标时启用、TTL ≤ 15 分钟）。
 
 ---
 
@@ -260,7 +260,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 通用约定：
 
 - **基础路径** `/v1`，仅 HTTPS；生产环境通过反向代理暴露。
-- **认证**：所有调用运行在 mTLS 之上；CLI 使用设备令牌（`device_uuid` 绑定），Windows 使用短时审批令牌（`amr` 含 Windows Hello）。服务端将令牌主体与请求中的审计 UUID 交叉校验。
+- **认证**：所有已注册客户端接口运行在 HTTPS + mTLS 之上；唯一首次注册例外是 `POST /v1/devices/enroll`（HTTPS + 一次性 enrollment token，预置证书时可同时要求 mTLS）。CLI 使用设备令牌（`device_uuid` 与 mTLS 证书指纹绑定），Windows 使用短时审批令牌（`amr` 含 Windows Hello、`auth_time`）；`adminToken` 强制同时通过 mTLS；服务端将令牌主体与请求中的审计 UUID 交叉校验。token 最少 claims/过期/重放、非浏览器无 CSRF、私钥不落盘、日志脱敏与 fail-closed 见 [`security-baseline.md`](security-baseline.md)。
 - **幂等**：写操作 `POST` 接口（含 BreakGlass entitlement 创建/撤销）要求 `Idempotency-Key`；同 key 同体重放返回首次结果，同 key 不同体返回 409。
 - **错误**：RFC 9457 `application/problem+json`，附带稳定 `code` 与 `request_id`。
 - **时间**：全部 RFC 3339 UTC；所有节点强制 NTP。
@@ -610,9 +610,10 @@ SSH 证书的 Principal 是**授权主体**（目标账号），不是设备身�
 - **本地授权记忆**：只影响 `bwssh` 是否静默放行后续同类请求，不影响证书有效期与 CA 策略。
 - **时钟**：CA、目标机、跳板机、Windows 端全部强制 NTP；证书 `not_before` 预留 30s 偏移。
 - **主机密钥**：目标机 host key 由单独机制校验，CA 不承担 host key 信任。
-- **日志**：审计事件落盘后进入不可变存储（WORM/对象锁），可选哈希链 `Prev_Record_Hash`；禁止记录私钥、令牌、完整证书以外的敏感材料。
+- **日志**：审计事件落盘后进入不可变存储（WORM/对象锁），哈希链 `Prev_Record_Hash`/`Record_Hash`、导出与离线验签遵循 [`audit-chain-and-export.md`](audit-chain-and-export.md)（服务端生成字段）；禁止在日志/响应/审计记录中写入私钥、Bearer/enrollment token、KMS 凭据或其他敏感材料。
 - **最小权限**：网络请求处理与 root 信任链更新分离为两个 systemd 单元；helper 只接受已签名/已校验的候选文件。
 - **速率限制**：按设备、账号、目标三维限流；异常 TTL、频繁目标切换触发风险标记。
+- **基线文档**：认证/CSRF/私钥/日志/fail-closed/内部 `/healthz`·`/readyz`·`/metrics` 见 [`security-baseline.md`](security-baseline.md)；20 万设备/1,000 req/s/5,000 audit events/s 与 ETag/304 性能验收见 [`performance-baseline.md`](performance-baseline.md)；跨组件发布/部署职责见 [`release-and-deployment.md`](release-and-deployment.md) 与 [`README.md`](README.md)。
 
 ---
 
@@ -647,10 +648,16 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 
 | 路径 | 内容 |
 |---|---|
+| [`../README.md`](../README.md) | 仓库入口与文档导航（版本基线唯一规范表见 [`CONTRACT-VERSION.md`](CONTRACT-VERSION.md) §1） |
+| [`README.md`](README.md) | 跨组件文档索引与仓库资产职责 |
 | [`architecture.md`](architecture.md) | 架构说明、接口总览、设计决策、轮换与安全基线 |
 | [`api/openapi.yaml`](../api/openapi.yaml) | OpenAPI 3.1.0 接口契约（证书/审批/信任/设备/审计 + BreakGlass 管理接口） |
 | [`docs/data-dictionary.md`](data-dictionary.md) | 字段级数据字典、枚举、校验规则、状态机 |
-| [`docs/CONTRACT-VERSION.md`](CONTRACT-VERSION.md) | 冻结版本、兼容规则、下游生成/同步命令 |
+| [`docs/CONTRACT-VERSION.md`](CONTRACT-VERSION.md) | 冻结版本、兼容规则、下游生成/同步命令、变更摘要 |
+| [`docs/audit-chain-and-export.md`](audit-chain-and-export.md) | 审计哈希链预像、投影版本、WORM 导出、批成员完整性与离线验签规范 |
+| [`docs/security-baseline.md`](security-baseline.md) | mTLS/enrollment 例外、token claims/过期/重放、CSRF、私钥/日志、fail-closed 与安全核对项 |
+| [`docs/performance-baseline.md`](performance-baseline.md) | 性能/容量验收 profile、参考环境、测量方法与通过阈值 |
+| [`docs/release-and-deployment.md`](release-and-deployment.md) | 跨组件发布、部署拓扑、运维边界、CI 与人工验收门禁 |
 | [`schemas/common.schema.json`](../schemas/common.schema.json) | 公共类型（UUID、IP、设备、应用上下文、断言） |
 | [`schemas/audit-context.schema.json`](../schemas/audit-context.schema.json) | 请求内审计上下文（含直连/跳板条件约束） |
 | [`schemas/audit-event.schema.json`](../schemas/audit-event.schema.json) | 审计事件（落库/SIEM） |
@@ -670,6 +677,7 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | [`schemas/examples/`](../schemas/examples/) | 合法/非法样例，用于 CI 校验 |
 | [`scripts/validate_contract.py`](../scripts/validate_contract.py) | 契约 CI：Schema 样例、反例、OpenAPI 校验 |
 | [`scripts/check_links.py`](../scripts/check_links.py) | 文档相对链接检查 |
+| [`scripts/check_docs_baseline.py`](../scripts/check_docs_baseline.py) | docs-only 版本表/规范文档结构化校验与 wire 文件 `contract-v1.5.0` SHA-256 基线校验 |
 | [`.github/workflows/contract-ci.yml`](../.github/workflows/contract-ci.yml) | 契约仓库 CI：契约校验、gofmt、go vet/test、链接检查 |
 | [`GLOSSARY.md`](../GLOSSARY.md) | 领域术语：Subject / Initiator / Approver / TransportHop / LocalGrant |
 | [`TODO.md`](../TODO.md) | 后续版本能力、待确认设计与工程化事项 |
