@@ -42,6 +42,7 @@ jobs:
         run: |
           python3 scripts/check_docs_baseline.py
           python3 scripts/test_check_docs_baseline.py
+          python3 scripts/test_check_downstream_sync.py
 
       - name: Set up Go
         uses: actions/setup-go@v5

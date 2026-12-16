@@ -39,10 +39,11 @@ python3 scripts/validate_contract.py
 python3 scripts/check_links.py
 python3 scripts/check_docs_baseline.py
 python3 scripts/test_check_docs_baseline.py
+python3 scripts/test_check_downstream_sync.py
 cd models/go && gofmt -l . && go vet ./... && go test ./...
 ```
 
-本地运行使用 CPU 受限 wrapper（`scripts/agent-test.sh`）；GitHub Actions 不做人工 CPU 限制。`validate_contract.py` 校验 schema 样例/反例与 OpenAPI；`check_links.py` 校验文档相对链接；`check_docs_baseline.py` 校验 docs-only 版本表/规范文档结构化内容，并用内嵌 SHA-256 清单验证 wire 文件与 `contract-v1.5.0` 字节一致；`test_check_docs_baseline.py` 回归验证 wire 改动会失败。下游跨仓库副本/pin 检查使用 `python3 scripts/check_downstream_sync.py`（由 T149 同步）。
+本地运行使用 CPU 受限 wrapper（`scripts/agent-test.sh`）；GitHub Actions 不做人工 CPU 限制。`validate_contract.py` 校验 schema 样例/反例与 OpenAPI；`check_links.py` 校验文档相对链接；`check_docs_baseline.py` 校验 docs-only 版本表/规范文档结构化内容，并用内嵌 SHA-256 清单验证 wire 文件与 `contract-v1.5.0` 字节一致；`test_check_docs_baseline.py` 回归验证 wire 改动会失败。下游跨仓库副本/pin 检查使用 `python3 scripts/check_downstream_sync.py`（由 T149 同步）；`test_check_downstream_sync.py` 回归验证版本表解析与 fail-closed 分支。
 
 ## 治理与安全边界
 

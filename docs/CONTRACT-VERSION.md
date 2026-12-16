@@ -41,10 +41,11 @@ python3 scripts/validate_contract.py
 python3 scripts/check_links.py
 python3 scripts/check_docs_baseline.py
 python3 scripts/test_check_docs_baseline.py
+python3 scripts/test_check_downstream_sync.py
 cd models/go && gofmt -l . && go vet ./... && go test ./...
 ```
 
-`check_docs_baseline.py` 校验本文件§1 规范版本表与跨组件规范文档的结构化关键内容（审计链、安全基线、性能阈值、发布索引），并用内嵌的 `contract-v1.5.0` SHA-256 清单验证 wire 文件（`api/openapi.yaml`、`schemas/` 递归含 examples、`models/go/contracts.go`）字节一致、无增删改；`test_check_docs_baseline.py` 验证该门禁在 wire 文件被改动/增删时确实失败且纯文档改动通过。
+`check_docs_baseline.py` 校验本文件§1 规范版本表与跨组件规范文档的结构化关键内容（审计链、安全基线、性能阈值、发布索引），并用内嵌的 `contract-v1.5.0` SHA-256 清单验证 wire 文件（`api/openapi.yaml`、`schemas/` 递归含 examples、`models/go/contracts.go`）字节一致、无增删改；`test_check_docs_baseline.py` 验证该门禁在 wire 文件被改动/增删时确实失败且纯文档改动通过。`check_downstream_sync.py` 校验下游契约副本/pin/golden；`test_check_downstream_sync.py` 回归验证版本表解析与 fail-closed 分支。
 
 CI 入口：`.github/workflows/contract-ci.yml`。
 
@@ -123,7 +124,7 @@ diff -ru generated/ .generated/...
 ## 5. 下游接入步骤
 
 1. 从本契约仓库检出 `contract-v1.5.1` tag（docs-only；wire 内容与 `contract-v1.5.0` 完全一致）。
-2. 运行 `python3 scripts/validate_contract.py`、`python3 scripts/check_links.py`、`python3 scripts/check_docs_baseline.py` 与 `python3 scripts/test_check_docs_baseline.py`（本地与 CI 相同），确认基线全绿。
+2. 运行 `python3 scripts/validate_contract.py`、`python3 scripts/check_links.py`、`python3 scripts/check_docs_baseline.py`、`python3 scripts/test_check_docs_baseline.py` 与 `python3 scripts/test_check_downstream_sync.py`（本地与 CI 相同），确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库；docs-only 发布无需改变生成模型。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.1` 由 T149 完成，并用 `scripts/check_downstream_sync.py` 校验。
