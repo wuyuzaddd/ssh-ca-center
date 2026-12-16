@@ -73,4 +73,4 @@ S13 安全验证必须在部署/HTTP/TLS 外部 seam 逐项留证（状态与证
 ## 6. 与规范文档的关系
 
 - 认证/字段 wire 定义见 `api/openapi.yaml` 与 `schemas/*.schema.json`；错误码与状态见 `docs/data-dictionary.md`。
-- 审计哈希链/导出/离线验签见 [`audit-chain-and-export.md`](audit-chain-and-export.md)；性能安全容量见 [`performance-baseline.md`](performance-baseline.md)；跨组件发布与部署职责见 [`release-and-deployment.md`](release-and-deployment.md)。任何安全语义变更属于 wire 变更时，必须按 `docs/CONTRACT-VERSION.md` 升级契约，不得在本文静默改义。
+- 审计哈希链/导出/离线验签见 [`audit-chain-and-export.md`](audit-chain-and-export.md)；性能安全容量见 [`performance-baseline.md`](performance-baseline.md)；跨组件发布与部署职责见 [`release-and-deployment.md`](release-and-deployment.md)。T152 对 §5 核对项的逐项可复现证据与客户端覆盖边界见 [`security-checklist-evidence.md`](security-checklist-evidence.md)。任何安全语义变更属于 wire 变更时，必须按 `docs/CONTRACT-VERSION.md` 升级契约，不得在本文静默改义。
