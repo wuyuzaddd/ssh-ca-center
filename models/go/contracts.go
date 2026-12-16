@@ -456,7 +456,7 @@ type CertificateRequest struct {
 	PublicKey                  string              `json:"public_key"`
 	PublicKeyFingerprintSHA256 string              `json:"public_key_fingerprint_sha256,omitempty"`
 	CertificatePurpose         CertificatePurpose  `json:"certificate_purpose,omitempty"`
-	BreakGlassEntitlementID    string              `json:"break_glass_entitlement_id,omitempty"`
+	BreakGlassEntitlementID    EntitlementID       `json:"break_glass_entitlement_id,omitempty"`
 	TTLSeconds                 int                 `json:"ttl_seconds"`
 	Principals                 []string            `json:"principals"`
 	Audit                      AuditContext        `json:"audit"`
