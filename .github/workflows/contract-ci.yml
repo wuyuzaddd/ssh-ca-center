@@ -38,6 +38,9 @@ jobs:
       - name: Check Markdown relative links
         run: python3 scripts/check_links.py
 
+      - name: Check docs-only contract baseline and normative docs
+        run: python3 scripts/check_docs_baseline.py
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:

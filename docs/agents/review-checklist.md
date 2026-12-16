@@ -8,7 +8,8 @@ Use two independent axes (Standards + Spec) on the integration diff. Fix tickets
 - Transaction/locking/race correctness; no lost updates or TOCTOU; cancellation/timeouts are explicit.
 - Error mapping is stable and does not leak secrets/internal details.
 - Tests are deterministic, isolate clocks/timers/network, clean up temp state, and cover failure paths.
-- Docs/TODO/version references stay consistent; contract copies stay byte-identical.
+- Docs/TODO/version references stay consistent; contract copies stay byte-identical; docs-only releases keep wire files byte-identical and pass `scripts/check_docs_baseline.py`.
+- Performance-sensitive changes (issuance/signer, persistence/transactions, audit chain/export, bundle/KRL/ETag, auth/token paths, load harness) rerun or cite the baseline in `docs/performance-baseline.md` and record the evidence/deviation.
 
 ## Spec axis
 
@@ -16,6 +17,7 @@ Use two independent axes (Standards + Spec) on the integration diff. Fix tickets
 - No scope creep, no unrequested contract/API changes, no new endpoints/event types/receipt codes.
 - Backward compatibility and legacy data/hash behavior are preserved or explicitly documented.
 - Shared interfaces from the epic (RPC names/params, golden lists, error precedence) match exactly.
+- Security/audit/performance invariants in `docs/security-baseline.md`, `docs/audit-chain-and-export.md`, `docs/performance-baseline.md` and `docs/release-and-deployment.md` are preserved and evidenced (mTLS/enroll exception, token claims/replay, no CSRF for non-browser clients, fail-closed, hash-chain/export membership and verifier expectations).
 
 ## Security-critical checklist (CA signing, certificate/cache parsing, approval state machines, KRL, key/crypto storage)
 
