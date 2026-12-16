@@ -53,14 +53,14 @@
 |---:|---|---|---|
 | 30% | `POST /v1/certificates` | 已注册设备 + 合法 mTLS/设备令牌，生成唯一合法申请（STANDARD 或策略允许的自动签发路径，覆盖签名/落库） | 200/201/202 |
 | 30% | `GET /v1/certificates/{request_id}` | 轮询测量期间创建或预置的申请；同一资源交替使用无条件请求与匹配 `If-None-Match` | 200 或 304 |
-| 15% | `GET /v1/approvals/pending` | 已注册且 `approval_capable=true` 的 GUI 设备/审批令牌；匹配时使用 `If-None-Match` | 200 或 304 |
+| 15% | `GET /v1/approvals/pending` | 已注册且 `approval_capable=true` 的 GUI 设备/审批令牌；返回待审批列表快照（该端点冻结契约为 200 快照，不定义 ETag/304） | 200 |
 | 10% | `POST /v1/approvals/{request_id}/decision` | 预置的待审批申请，唯一 revision/决策，满足路由与审批断言 | 200 |
 | 10% | `GET /v1/ca/public-keys` | 90% 带当前 ETag 的 `If-None-Match`（期望 304），10% 无条件/错 ETag（期望 200） | 200 或 304 |
 | 4% | `GET /v1/revocations/krl` | 90% 带当前 ETag 的 `If-None-Match`（期望 304），10% 无条件/错 ETag（期望 200） | 200 或 304 |
 | 1% | `POST /v1/audit/events` | 每批 500 个唯一合法事件，设备签名，`Idempotency-Key` 唯一；合计 5,000 events/s | 202 |
 
 - 在 300 秒测量前执行 **60 秒 warmup**（同 profile，统计丢弃）；同一参考环境连续执行 **3 轮**独立测量（每轮按 §1.3 归档并清理临时运行状态，不重建 200,000 设备基础数据或说明复用方式），**每一轮都必须通过**第 4 节全部阈值。
-- 条件请求（bundle/KRL/轮询）必须覆盖“资源未变更时的 304”与“ETag 变化后返回 200 + 新 ETag”两类行为；测量期间至少产生 1 次可控的 ETag 变更（例如 bundle/KRL 版本更新）以验证 200/304 切换，且预期 304 请求比例不得低于上述权重。
+- 条件请求（bundle/KRL/轮询）必须覆盖“资源未变更时的 304”与“ETag 变化后返回 200 + 新 ETag”两类行为；测量期间至少产生 1 次可控的 ETag 变更（例如 bundle/KRL 版本更新）以验证 200/304 切换，且预期 304 请求比例不得低于上述权重。`GET /v1/approvals/pending` 按冻结契约始终返回 200 快照，不定义 `ETag`/`If-None-Match`，不计入 304 断言。
 
 ### 2.2 CI 规模 profile（普通 CI 持续执行）
 
@@ -85,7 +85,7 @@
   - 所有接受事件在导出链中恰好出现一次，无批成员缺失/重复/额外事件；
   - 从 anchor 到 head 的链验证、批次签名与 `batch_hash` 验证全部通过（按 `docs/audit-chain-and-export.md`）；
   - 无 `rejected`、无 `duplicates`（同一批重放校验可由单独负例/幂等断言覆盖，不计入合法负载丢失去重）。
-- ETag/304：记录每个条件请求提供的 `If-None-Match` 与响应 `ETag`；资源未变化时必须返回 304 且响应体为空（或不得包含资源实体），`ETag` 与当前版本一致；不匹配/无条件请求必须返回 200 与资源体及当前 ETag；变更后第一个请求返回 200 + 新 ETag，后续匹配请求返回 304。
+- ETag/304：记录每个条件请求提供的 `If-None-Match` 与响应 `ETag`；资源未变化时必须返回 304 且响应体为空（或不得包含资源实体），`ETag` 与当前版本一致；不匹配/无条件请求必须返回 200 与资源体及当前 ETag；变更后第一个请求返回 200 + 新 ETag，后续匹配请求返回 304。条件请求语义仅适用于定义 `ETag`/304 的 `GET /v1/ca/public-keys`、`GET /v1/revocations/krl` 与 `GET /v1/certificates/{request_id}`；`GET /v1/approvals/pending` 只断言 200 列表快照及响应体/`server_time`，不发送 `If-None-Match`、不期待 304。
 - 证据输出：每轮生成机器可读报告（JSON/YAML）与关键日志，包含 Git commit、contract tag、环境/预算、profile 参数、预热/持续时长、请求计数、状态分布、p50/p95/p99、吞吐、审计计数与链验证结果、资源峰值、清理结果。发布前 full profile 报告与 WORM 导出/日志存放 NAS（`/mnt/sshca-nas/tmp/sshca-s13` 等专用工作目录，不提交仓库）；Postgres 数据/WAL 留本地盘。CI/PR 仅上传摘要报告/必要日志。
 
 ## 4. 通过 / 失败阈值（判定必须可计算）
@@ -100,7 +100,7 @@ Release 全量 profile 每轮必须同时满足下列全部阈值；CI 规模 pr
 | 审计延迟 | `POST /v1/audit/events` p95 / p99 | **p95 ≤ 500 ms**，**p99 ≤ 1,000 ms** |
 | 吞吐 | 完成合法请求速率 / 审计事件速率 | ≥ **990 req/s** 且 ≥ **4,950 events/s**（目标值的 99%） |
 | 审计完整性 | 丢失/重复/拒绝 | 发送唯一事件数 = receipt `accepted` 总和；**0 丢失、0 重复、0 意外拒绝**；批成员与链/签名验证全部通过 |
-| 304 正确性 | ETag / `If-None-Match` | 期望 304 的请求 **100%** 返回 304 且无实体体；期望 200 的请求 **100%** 返回 200 + 正确 ETag/资源；错误状态码或 body 任一即失败 |
+| 304 正确性 | ETag / `If-None-Match`（bundle/KRL/证书轮询条件请求） | 期望 304 的请求 **100%** 返回 304 且无实体体；期望 200 的请求 **100%** 返回 200 + 正确 ETag/资源；错误状态码或 body 任一即失败；`GET /v1/approvals/pending` 仅按 200 快照判定 |
 | 资源预算 | 进程 RSS/CPU、存储、稳定性 | 各组件持续 RSS/CPU 不超 §1.2 预算；本地盘占用不超 §1.2 对应环境存储预算（本地 12C/8G 全量 profile 峰值 ≤ 5 GiB 且保留 ≥ 2 GiB 余量）；**0 OOM、0 进程重启、0 非预期 5xx/连接错误** |
 | 稳定性/清理 | 运行与收尾 | 3 轮 release 每轮均通过；无残留临时 DB/进程/临时密钥/未归档证据；不得提交 secrets/私钥/DB dump |
 
