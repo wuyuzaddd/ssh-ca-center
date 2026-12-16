@@ -59,6 +59,14 @@ def parse_tables(text: str) -> list[list[list[str]]]:
     return tables
 
 
+def single_contract_tag(raw_value: str) -> str | None:
+    """Return the sole contract tag in a cell, rejecting contradictory tags."""
+    matches = CONTRACT_TAG_RE.findall(raw_value)
+    if not matches or len(set(matches)) != 1:
+        return None
+    return matches[0]
+
+
 def parse_contract_version_table(
     text: str,
 ) -> tuple[str, bool, str | None] | None:
@@ -66,7 +74,8 @@ def parse_contract_version_table(
 
     Returns (contract tag, docs-only marker, wire baseline tag). Both the
     legacy `契约 tag` row and the docs-only `契约 tag（文档发布）` row are
-    accepted; unrelated prose/tag mentions are ignored.
+    accepted; unrelated prose/tag mentions are ignored. Rows containing
+    contradictory contract tags are rejected.
     """
     table: list[list[str]] | None = None
     for candidate in parse_tables(text):
@@ -89,21 +98,21 @@ def parse_contract_version_table(
         raw_value = row[1]
         value = plain(raw_value)
         if re.search(r"契约\s*tag", key):
-            match = CONTRACT_TAG_RE.search(raw_value)
-            if match is None or (tag is not None and tag != match.group(1)):
+            row_tag = single_contract_tag(raw_value)
+            if row_tag is None or (tag is not None and tag != row_tag):
                 return None
-            tag = match.group(1)
+            tag = row_tag
             if "文档发布" in key or re.search(
                 r"(?<![A-Za-z0-9-])docs-only(?![A-Za-z0-9-])", value
             ):
                 docs_only = True
         elif re.search(r"wire\s*契约基线", key):
-            match = CONTRACT_TAG_RE.search(raw_value)
-            if match is None or (
-                wire_baseline is not None and wire_baseline != match.group(1)
+            row_baseline = single_contract_tag(raw_value)
+            if row_baseline is None or (
+                wire_baseline is not None and wire_baseline != row_baseline
             ):
                 return None
-            wire_baseline = match.group(1)
+            wire_baseline = row_baseline
     if tag is None:
         return None
     return tag, docs_only, wire_baseline
