@@ -123,7 +123,7 @@ diff -ru generated/ .generated/...
 ## 5. 下游接入步骤
 
 1. 从本契约仓库检出 `contract-v1.5.1` tag（docs-only；wire 内容与 `contract-v1.5.0` 完全一致）。
-2. 运行 `python3 scripts/validate_contract.py` 与 `python3 scripts/check_links.py`（CI 另跑 `check_docs_baseline.py`），确认基线全绿。
+2. 运行 `python3 scripts/validate_contract.py`、`python3 scripts/check_links.py`、`python3 scripts/check_docs_baseline.py` 与 `python3 scripts/test_check_docs_baseline.py`（本地与 CI 相同），确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库；docs-only 发布无需改变生成模型。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.1` 由 T149 完成，并用 `scripts/check_downstream_sync.py` 校验。

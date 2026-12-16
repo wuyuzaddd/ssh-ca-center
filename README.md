@@ -38,6 +38,7 @@
 python3 scripts/validate_contract.py
 python3 scripts/check_links.py
 python3 scripts/check_docs_baseline.py
+python3 scripts/test_check_docs_baseline.py
 cd models/go && gofmt -l . && go vet ./... && go test ./...
 ```
 
