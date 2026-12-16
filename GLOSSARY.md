@@ -110,8 +110,16 @@ _Avoid_: CRL（X.509 概念）
 CA 在线时预签发的离线缓存证书，绑定专用应急密钥；不是设备自签证书。
 _Avoid_: Self-signed cert、Offline cert
 
+**BreakGlass Entitlement**:
+管理员对某个 **Subject** 和一组 **Target** 的限时离线应急授权；在有效期内覆盖缓存证书的首次签发与续期审批，表达时间窗口与撤销状态，而不是单张证书。
+_Avoid_: Emergency CA、Permanent approval、Offline grant
+
+**BreakGlass Activation**:
+操作者离线使用缓存证书启用应急访问的过程或尝试：要求本地再认证、说明理由、显式确认，并记录成功或失败结果（失败尝试也记录实际布尔值/原因）；它不签发新证书。
+_Avoid_: Offline issuance、Self-signed cert
+
 **Emergency CA**:
-独立于主 CA 的离线应急信任锚；仅在 BreakGlass 缓存不可用时启用。
+独立于主 CA 的离线应急信任锚；仅在 BreakGlass 缓存不可用且企业显式启用单独契约时才会存在，不属于 v1/v1.5。
 _Avoid_: Backup CA、Offline CA（当指主 CA 的离线副本时）
 
 ## Policy & Audit

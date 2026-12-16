@@ -19,8 +19,9 @@
 | 审批人数 | `required_approvals` 可配 0/1/2，默认 1；双人要求两个不同的人且至少一人非发起人；单设备模式只允许 1 人审批 |
 | 审批设备生命周期 | 默认审批设备可永久；变更需再认证；60 天无审批或 30 天无心跳自动撤销审批能力 |
 | 本地免审批 | `LocalGrant` 作用域为设备+进程+目标+Principal+公钥指纹，1–1440 分钟，默认 15，最大 24h，锁屏/退出/重启清除；启用 auto-sign 需二次确认 + 再认证，解锁/恢复再认证（不要求每次签发再认证） |
-| 离线能力 | 离线不得签发新证书；仅可使用未过期证书；BreakGlass 使用预签发缓存证书（专用密钥，默认 24h、最大 7d、最多 5 目标） |
-| Emergency CA | v1.1 可选，仅在缓存过期/未覆盖时启用；离线私钥 + 双人物理授权，TTL ≤ 15 分钟 |
+| 离线能力 | 离线不得签发新证书；仅可使用未过期证书；BreakGlass 使用预签发缓存证书（专用密钥，推荐客户端/策略默认 24h、policy cap 默认 24h 最大 7d、最多 5 目标） |
+| BreakGlass 授权 | 管理员人工批准的限时 `BreakGlassEntitlement`（窗口 ≤15d）；有效 entitlement + 在线 CA + `break_glass_allowed` 下首次签发与 6h 续期不再逐次人工审批；`required_approvals` 不阻塞缓存证书；撤销进 KRL，过期停续期（ADR 0001） |
+| Emergency CA | 不进入 v1.5/v1，无端点；v1.1 可选后续（单独契约/tag）：仅在缓存过期/未覆盖时启用；离线 HSM/智能卡 + Shamir k-of-n + 双人物理授权，TTL ≤ 15 分钟 |
 | 时间参数 | 证书默认 5 分钟、最大 1 小时（以 Schema 为准）；审批窗口 2 分钟；可策略覆盖 |
 | 策略 | `PolicyProvider` 接口；内置 YAML 默认，OPA 可选运行时，IdP/CMDB 提供属性；失败 fail-closed |
 | 签名后端 | 开发用文件/ssh-agent；生产首选 OpenBao Transit；保留 GCP KMS；PKCS#11 后续 |
@@ -30,7 +31,7 @@
 | 审计上传 | `POST /v1/audit/events`：设备签名、批量 ≤500、幂等、本地缓冲 7 天；CA 只写 WORM，不提供查询 |
 | KRL/轮换 | 吊销由管理 CLI/API 或签名 MDM webhook 触发；KRL 每 5 分钟刷新；CA key 轮换由管理员 CLI 按四阶段执行；bundle v1 仅依赖 mTLS，根签名后续 |
 | 撤销联动 | 设备撤销同时撤审批能力、令牌/mTLS、KRL 序列号、BreakGlass 缓存并通知 GUI |
-| 缓存续期 | 预签发缓存证书经人工批准；在线每 6h 续期，每 24h 再认证；CA 可吊销 |
+| 缓存续期 | 预签发缓存证书由人工批准的限时 BreakGlass entitlement 覆盖审批（非逐次续期审批）；在线每 6h 续期，每 24h 再认证；entitlement 撤销进 KRL，过期停续期 |
 | 应急/高保障 | 设备密钥签名审批为默认；WebAuthn 作为高保障可选；A 侧转发取证 agent 后续 |
 
 ### 0.1 连接与密钥归属（Q1=A）
@@ -226,8 +227,11 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 
 - 离线只允许使用**已签发且未过期**的证书；不得签发新证书，也不得用本地 grant 绕过 CA 在线要求。
 - 桌面端可缓存 IdP 密码的 Argon2id 验证器最多 8 小时，仅用于本地解锁/激活，不用于签发。
-- v1 的离线应急是**预签发缓存证书**：专用应急密钥存 OS Keystore/TPM，默认 TTL 24h、最大 7d、最多 5 个 Target；禁端口/agent 转发；离线激活需本地再认证 + reason + 显式确认，联网后补审计。
-- Emergency CA 作为 v1.1 可选兜底：离线私钥 + 双人物理授权，仅当缓存过期/未覆盖目标时使用，TTL ≤ 15 分钟。
+- **Entitlement 批准模型**：`BreakGlassEntitlement` 即管理员人工批准的限时应急授权，绑定 `subject_uuid`、1–5 个 `target_uuids`、单证书 `ttl_seconds`（300–604800）、有效期窗口（`not_before < not_after` 且 ≤15d/1296000s）、`approved_by`、`reason`。状态 `SCHEDULED/ACTIVE/EXPIRED/REVOKED` 由当前时间与 `revoked_at` 推导（撤销优先）。有效 entitlement + 在线 CA + 策略 `break_glass_allowed=true` 时，缓存证书首次签发与 6h 续期不再逐次人工审批，`required_approvals` 不阻塞缓存证书；权衡见 [ADR 0001](adr/0001-break-glass-entitlement-approval.md)。
+- **管理 API**：`POST /v1/break-glass/entitlements`（创建）、`GET /v1/break-glass/entitlements/{entitlement_id}`（设备 Subject 自读或管理员读）、`POST /v1/break-glass/entitlements/{entitlement_id}/revoke`（撤销）。创建/撤销为 `mtls+adminToken` + `Idempotency-Key`；撤销不新增 `AuditEvent` 类型，`approved_by`/`reason`/撤销信息保存在 entitlement 对象，CA 内部管理审计不写入 v1.5 `AuditEvent`。幂等：同 key+同体回放已存结果（含撤销后），同 key 不同体 409，已撤销后新 key 再撤销 409。
+- **缓存证书生命周期**：专用应急密钥存 OS Keystore/TPM/Keychain；`ttl_seconds` 必填，推荐客户端默认 `86400`，CA policy `break_glass_ttl_cap_seconds` 默认 `86400`（最大 604800），且证书 `not_after <= entitlement.not_after`；最多 5 个 Target；禁端口/agent/X11 转发；`IssuedCertificate` 在 `BREAK_GLASS_CACHE` 时必须携带 `break_glass_entitlement_id`（`STANDARD`/缺省禁止）。续期复用 `POST /v1/certificates`，无独立续期端点/`replaces_request_id`；entitlement 撤销把未过期缓存证书序列号加入 KRL；entitlement 过期停止续期（证书按 `not_after` 自然失效）；设备撤销沿用 `clear_break_glass_cache`。
+- **离线激活审计**：本地再认证 + reason + 显式确认后使用缓存证书，并在本地产生**单个** `EventType=BREAK_GLASS_ACTIVATION` 审计事件（`Activation_Result=SUCCEEDED|FAILED`、`Activation_Mode=OFFLINE`、`Request_Origin=BREAK_GLASS`、`Cached_Certificate_Serial`、`Reauth_Method` 非 `LOCAL_GRANT` 等）；失败事件必填 `Failure_Reason`；禁止 `Certificate_Serial`。批次由设备签名覆盖，不要求逐事件签名；`EventTime` 可历史，CA 校验 `EventTime <= RecordedAt <= batch.sent_at`，违规按事件 `VALIDATION_FAILED` 拒绝。恢复联网后补传审计；客户端不产生 approval/grant 审计。
+- **Emergency CA 延后**：不进入 v1.5/v1，不提供任何端点；仅在 `TODO.md` 记录为 v1.1 可选后续（离线 HSM/智能卡、Shamir k-of-n、双人物理授权、仅缓存过期/未覆盖目标时启用、TTL ≤ 15 分钟、单独契约/tag）。
 
 ---
 
@@ -249,12 +253,15 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 | 6b | `GET` | `/v1/devices/{device_uuid}/events` | 查询设备生命周期事件流（游标分页） | `deviceToken` 或 `adminToken` + mTLS |
 | 7 | `POST` | `/v1/devices/{device_uuid}/revoke` | 撤销设备、审批能力、未过期证书与 BreakGlass 缓存 | `adminToken` + mTLS |
 | 8 | `POST` | `/v1/audit/events` | 设备批量上传审计事件，CA 落 WORM | `deviceToken` + mTLS |
+| 9 | `POST` | `/v1/break-glass/entitlements` | 创建人工批准的限时 BreakGlass entitlement | `adminToken` + mTLS |
+| 9a | `GET` | `/v1/break-glass/entitlements/{entitlement_id}` | 查询 entitlement（设备 Subject 自读或管理员读） | `deviceToken` 或 `adminToken` + mTLS |
+| 9b | `POST` | `/v1/break-glass/entitlements/{entitlement_id}/revoke` | 撤销 entitlement 并将其未过期缓存证书加入 KRL | `adminToken` + mTLS |
 
 通用约定：
 
 - **基础路径** `/v1`，仅 HTTPS；生产环境通过反向代理暴露。
 - **认证**：所有调用运行在 mTLS 之上；CLI 使用设备令牌（`device_uuid` 绑定），Windows 使用短时审批令牌（`amr` 含 Windows Hello）。服务端将令牌主体与请求中的审计 UUID 交叉校验。
-- **幂等**：两个 `POST` 接口要求 `Idempotency-Key`；同 key 重放返回首次结果。
+- **幂等**：写操作 `POST` 接口（含 BreakGlass entitlement 创建/撤销）要求 `Idempotency-Key`；同 key 同体重放返回首次结果，同 key 不同体返回 409。
 - **错误**：RFC 9457 `application/problem+json`，附带稳定 `code` 与 `request_id`。
 - **时间**：全部 RFC 3339 UTC；所有节点强制 NTP。
 - **轮询**：支持 `ETag` / `If-None-Match`，以及 `wait_seconds` 长轮询（上限 25s）。
@@ -324,6 +331,7 @@ PENDING ──approve──▶ APPROVED ──sign ok──▶ ISSUED
 服务端规则（非路由实现）：
 
 - `ttl_seconds` 由策略裁剪，标准证书最大 3600s（以 Schema 为准），默认 300s；证书 `not_before = now - 30s` 以吸收时钟偏移。
+- `certificate_purpose=BREAK_GLASS_CACHE` 时 `ttl_seconds` 300–604800s（推荐客户端默认 86400，CA policy `break_glass_ttl_cap_seconds` 默认 86400、最大 604800），必须提供有效 `ACTIVE` entitlement 且匹配 Subject/Target/TTL/窗口与策略 `break_glass_allowed`；`required_approvals` 不阻塞缓存证书，证书 `not_after <= entitlement.not_after`。
 - `principals` 只接受账号名，**禁止 UUID**；服务端额外做“非 UUID / 非空 / 无逗号换行”校验。
 - `RequestID` 由服务端生成，作为证书 KeyID 的命名空间，例如 `sshca:<request_id>`。
 - 审计批次签名覆盖 RFC 8785 canonical bytes（`batch_id/device_uuid/sent_at/events`，排除 `signature`），不是 hex `batch_hash`；设备密钥由认证设备记录提供。
@@ -519,6 +527,14 @@ CLI 收敛要求：按 `fingerprint_sha256` 去重；原子写入；保留至少
 - 事件接口返回独立于证书 `AuditEvent` 的 `DeviceLifecycleEventList`（`DEVICE_ENROLLED` / `DEVICE_REVOKED` / `APPROVAL_CAPABILITY_REVOKED`，严格可选 `Details`），newest first，`limit` 1–200 默认 50，`cursor` 分页；非法 `limit`/游标返回 400。
 - 标准错误响应：`400/401/403/404/429/503`。字段定义见[数据字典 §13.4–§13.5](data-dictionary.md#134-设备状态-devicestatus)。
 
+### 5.7 BreakGlass entitlement 与激活审计：`/v1/break-glass/entitlements`
+
+- 三个端点：`POST /v1/break-glass/entitlements`（`adminToken`+mTLS，必填 `Idempotency-Key`，201 返回 `BreakGlassEntitlement`）、`GET /v1/break-glass/entitlements/{entitlement_id}`（`deviceToken` 且设备 Subject 匹配，或 `adminToken`，返回裸对象；未知/不匹配 404）、`POST .../revoke`（`adminToken`+mTLS，必填 `Idempotency-Key`，200 返回 `{entitlement, revoked_cache_certificates}`）。
+- 路径参数 `entitlement_id` 为 1–128 字符、pattern `^[A-Za-z0-9._:-]+$`；标准错误 `400/401/403/404/409/422/429/503`。
+- 新错误码：`BREAK_GLASS_ENTITLEMENT_NOT_FOUND`（404）、`BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`（409）、`BREAK_GLASS_ENTITLEMENT_INVALID/EXPIRED/REVOKED`（422）、`BREAK_GLASS_TARGET_NOT_ALLOWED`（422）。创建字段/窗口/target/TTL 校验 400 `VALIDATION_FAILED`。
+- 激活审计为单个 `EventType=BREAK_GLASS_ACTIVATION`（`Request_Origin=BREAK_GLASS`），不拆成功/失败两个事件；Schema 条件见[数据字典 §4](data-dictionary.md#4-审计事件-auditevent)，语义时间窗口 `EventTime <= RecordedAt <= batch.sent_at`。
+- 字段定义见[数据字典 §16](data-dictionary.md#16-breakglass-entitlement)；新增该 schema 为 v1.5.0 additive 变更，参见 [CONTRACT-VERSION.md](CONTRACT-VERSION.md)。
+
 ---
 
 ## 6. 契约设计决策
@@ -632,7 +648,7 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | 路径 | 内容 |
 |---|---|
 | [`architecture.md`](architecture.md) | 架构说明、接口总览、设计决策、轮换与安全基线 |
-| [`api/openapi.yaml`](../api/openapi.yaml) | OpenAPI 3.1.0 接口契约（4 组核心接口 + KRL 支撑接口） |
+| [`api/openapi.yaml`](../api/openapi.yaml) | OpenAPI 3.1.0 接口契约（证书/审批/信任/设备/审计 + BreakGlass 管理接口） |
 | [`docs/data-dictionary.md`](data-dictionary.md) | 字段级数据字典、枚举、校验规则、状态机 |
 | [`docs/CONTRACT-VERSION.md`](CONTRACT-VERSION.md) | 冻结版本、兼容规则、下游生成/同步命令 |
 | [`schemas/common.schema.json`](../schemas/common.schema.json) | 公共类型（UUID、IP、设备、应用上下文、断言） |
@@ -647,6 +663,8 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | [`schemas/device-enrollment.schema.json`](../schemas/device-enrollment.schema.json) | 设备注册、mTLS 签发、设备撤销 |
 | [`schemas/device-status.schema.json`](../schemas/device-status.schema.json) | 设备状态单查接口响应 |
 | [`schemas/device-lifecycle-event.schema.json`](../schemas/device-lifecycle-event.schema.json) | 设备生命周期事件流与列表包装 |
+| [`schemas/break-glass-entitlement.schema.json`](../schemas/break-glass-entitlement.schema.json) | BreakGlass entitlement 创建/查询/撤销 schema |
+| [`docs/adr/0001-break-glass-entitlement-approval.md`](adr/0001-break-glass-entitlement-approval.md) | BreakGlass entitlement 批准覆盖续期审批的 ADR |
 | [`schemas/audit-batch.schema.json`](../schemas/audit-batch.schema.json) | 设备审计事件批量上传 |
 | [`models/go/contracts.go`](../models/go/contracts.go) | Go 数据模型定义（无路由实现） |
 | [`schemas/examples/`](../schemas/examples/) | 合法/非法样例，用于 CI 校验 |
