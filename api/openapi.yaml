@@ -1,14 +1,15 @@
 openapi: 3.1.0
 info:
   title: SSH Short-Lived Certificate & Audit API
-  version: 1.4.0
+  version: 1.5.0
   summary: 企业级 SSH 短时效证书签发、审批、审计与 CA 公钥收敛接口
   description: |
-    本契约覆盖四组核心接口：
+    本契约覆盖五组核心接口：
     1. 无头 CLI 证书申请与状态轮询；
     2. Windows 审批端待审批列表与审批决策；
     3. 审计数据模型（通过 `audit` 对象与 AuditEvent Schema 表达）；
-    4. 全量 CLI 的 CA 公钥收敛，以及支撑紧急吊销的 KRL 接口。
+    4. 全量 CLI 的 CA 公钥收敛，以及支撑紧急吊销的 KRL 接口；
+    5. BreakGlass entitlement 管理（创建/查询/撤销）与离线缓存证书生命周期约束。
 
     ## 设计约束
     - 设备 UUID 只作为 API 元数据与审计字段，**不得**进入证书 Principal、KeyID 或 Comment。
@@ -40,6 +41,8 @@ tags:
     description: 设备注册、mTLS 签发、状态查询、生命周期事件与撤销
   - name: Audit
     description: 设备侧审计事件批量上传
+  - name: BreakGlass
+    description: BreakGlass entitlement 人工批准、查询与撤销（v1.5.0）
 paths:
   /v1/certificates:
     post:
@@ -50,7 +53,8 @@ paths:
         无头 CLI 提交公钥、期望 TTL、Principal 与审计元数据。服务端校验设备身份与策略后创建 Pending 申请。
         - 仅接收公钥；私钥永不传输。
         - `principals` 仅允许目标账号名，禁止 UUID。
-        - `ttl_seconds` 默认 300s、最大 3600s（以 Schema 为准），会被策略裁剪到更严格的上限。
+        - `ttl_seconds` 必填，STANDARD 60–3600s、BREAK_GLASS_CACHE 300–604800s（以 Schema 为准），会被策略裁剪到更严格的上限。
+        - `BREAK_GLASS_CACHE` 需要有效且 ACTIVE 的 `break_glass_entitlement_id`、策略 `break_glass_allowed=true`，并受 entitlement Subject/Target/TTL/窗口约束；`required_approvals` 不阻塞缓存证书首次签发与 6h 续期。证书 `not_after <= entitlement.not_after`。
         - 相同 `Idempotency-Key` 重放返回首次结果。
       security:
         - mtls: []
@@ -760,6 +764,7 @@ paths:
       description: |
         Windows/Linux GUI 与 Linux headless 将本地缓冲的审计事件批量上传；批次由设备密钥签名。
         同一 `batch_id` 与 `event_id` 重放视为幂等；CA 落 WORM 存储，不提供用户查询 API。
+        `BREAK_GLASS_ACTIVATION` 事件由设备本地产生、随批次签名上报（不要求逐事件签名）；CA 校验 `EventTime <= RecordedAt <= batch.sent_at`（允许历史 EventTime）。时间违规按事件拒绝：202 receipt 中 `rejected[].code=VALIDATION_FAILED`，message 指明 `EventTime/RecordedAt/sent_at`。
       security:
         - mtls: []
           deviceToken: []
@@ -796,6 +801,183 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /v1/break-glass/entitlements:
+    post:
+      tags: [BreakGlass]
+      operationId: createBreakGlassEntitlement
+      summary: 创建 BreakGlass entitlement
+      description: |
+        管理员创建人工批准的限时应急授权（entitlement）。创建/撤销不新增 v1.5 `AuditEvent` 类型：
+        `approved_by`、`reason`、时间戳与撤销信息保存在 entitlement 对象中；高权限操作由 CA 记录内部管理审计。
+        - 字段/窗口/target 数量/TTL 校验失败返回 400 `VALIDATION_FAILED`。
+        - `not_before < not_after` 且窗口 ≤ 15 天（1296000s）；`target_uuids` 1–5 个唯一 UUID；`ttl_seconds` 300–604800。
+        - 幂等：同 `Idempotency-Key` + 同请求体返回已存储结果（201 或重放 200/201）；同 key 不同体返回 409 `IDEMPOTENCY_CONFLICT`。
+        - `status` 在每次读/创建响应/幂等回放时按当前时间与 `revoked_at` 推导：`revoked_at != null ⇒ REVOKED`；否则 `now < not_before ⇒ SCHEDULED`、`not_before <= now < not_after ⇒ ACTIVE`、`now >= not_after ⇒ EXPIRED`。
+        - 有效 entitlement + 在线 CA + 策略 `break_glass_allowed=true` 时，缓存证书首次签发与 6h 续期不再逐次人工审批。
+      security:
+        - mtls: []
+          adminToken: []
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/break-glass-entitlement.schema.json'
+            examples:
+              create:
+                summary: 创建 5 天有效期的 BreakGlass entitlement
+                value:
+                  subject_uuid: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                  target_uuids:
+                    - 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  ttl_seconds: 86400
+                  not_before: '2026-12-15T00:00:00Z'
+                  not_after: '2026-12-20T00:00:00Z'
+                  approved_by: alice.admin@corp.example.com
+                  reason: Regional CA outage contingency
+      responses:
+        '201':
+          description: Entitlement 已创建。
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/break-glass-entitlement.schema.json#/$defs/BreakGlassEntitlement'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyConflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/break-glass/entitlements/{entitlement_id}:
+    get:
+      tags: [BreakGlass]
+      operationId: getBreakGlassEntitlement
+      summary: 查询 BreakGlass entitlement
+      description: |
+        返回裸 `BreakGlassEntitlement` 对象；每次读取按当前时间与 `revoked_at` 重算 `status`。
+        - `deviceToken`：仅当已认证设备注册的 `subject_uuid` 等于 entitlement 的 `subject_uuid` 时可读（不要求 target 命中）。
+        - `adminToken`：可查询任意 entitlement。
+        - 未知 id 或 Subject 不匹配一律返回 404 `BREAK_GLASS_ENTITLEMENT_NOT_FOUND`（不泄漏存在性）。
+        - 设备令牌无撤销权限。
+      security:
+        - mtls: []
+          deviceToken: []
+        - mtls: []
+          adminToken: []
+      parameters:
+        - $ref: '#/components/parameters/EntitlementIdPath'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      responses:
+        '200':
+          description: Entitlement 当前状态。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/break-glass-entitlement.schema.json#/$defs/BreakGlassEntitlement'
+              examples:
+                active:
+                  summary: 生效中的 entitlement
+                  value:
+                    entitlement_id: bge-2026-12-15-001
+                    subject_uuid: c1d2e3f4-a5b6-4c7d-8e9f-0a1b2c3d4e5f
+                    target_uuids:
+                      - 9a8b7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                    ttl_seconds: 86400
+                    not_before: '2026-12-15T00:00:00Z'
+                    not_after: '2026-12-20T00:00:00Z'
+                    approved_by: alice.admin@corp.example.com
+                    reason: Regional CA outage contingency
+                    status: ACTIVE
+                    created_at: '2026-12-14T23:55:00Z'
+                    revoked_at: null
+                    revocation_reason: null
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /v1/break-glass/entitlements/{entitlement_id}/revoke:
+    post:
+      tags: [BreakGlass]
+      operationId: revokeBreakGlassEntitlement
+      summary: 撤销 BreakGlass entitlement
+      description: |
+        管理员撤销 entitlement；未过期的关联缓存证书序列号加入 KRL，并返回 `revoked_cache_certificates` 计数。
+        撤销后不再允许续期/首次签发（已过期或未过期缓存证书按 KRL/自然过期失效）。
+        - 撤销请求必填 `reason`；字段校验失败返回 400 `VALIDATION_FAILED`。
+        - 同 `Idempotency-Key` + 同请求体（含已撤销后）优先回放已存 200 结果，不返回 409；同 key 不同体返回 409 `IDEMPOTENCY_CONFLICT`。
+        - 已撤销后用新 `Idempotency-Key` 再撤销返回 409 `BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`。
+        - 未知 id 返回 404 `BREAK_GLASS_ENTITLEMENT_NOT_FOUND`；非管理员返回 401/403。
+      security:
+        - mtls: []
+          adminToken: []
+      parameters:
+        - $ref: '#/components/parameters/EntitlementIdPath'
+        - $ref: '#/components/parameters/IdempotencyKey'
+        - $ref: '#/components/parameters/RequestCorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '../schemas/break-glass-entitlement.schema.json#/$defs/BreakGlassEntitlementRevokeRequest'
+            examples:
+              revoke:
+                summary: 撤销 entitlement
+                value:
+                  reason: Primary CA restored; emergency entitlement no longer needed
+      responses:
+        '200':
+          description: Entitlement 已撤销。
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/XRequestID'
+          content:
+            application/json:
+              schema:
+                $ref: '../schemas/break-glass-entitlement.schema.json#/$defs/BreakGlassEntitlementRevocationResponse'
+        '400':
+          $ref: '#/components/responses/BadRequest'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/UnprocessableEntity'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
 components:
   securitySchemes:
     mtls:
@@ -814,7 +996,7 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        CA 管理端令牌，仅用于设备撤销等高权限操作；必须同时通过 mTLS，并记录管理审计。
+        CA 管理端令牌，仅用于设备撤销、BreakGlass entitlement 管理等高权限操作；必须同时通过 mTLS；高权限操作由 CA 记录内部管理审计（不写入 v1.5 AuditEvent）。
     deviceToken:
       type: http
       scheme: bearer
@@ -845,6 +1027,16 @@ components:
       description: CA 生成的申请单 ID（同时作为证书 KeyID 的命名空间）。
       schema:
         $ref: '../schemas/common.schema.json#/$defs/Uuid'
+    EntitlementIdPath:
+      name: entitlement_id
+      in: path
+      required: true
+      description: CA 生成的 BreakGlass entitlement ID。
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: '^[A-Za-z0-9._:-]+$'
     IdempotencyKey:
       name: Idempotency-Key
       in: header

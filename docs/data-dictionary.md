@@ -36,7 +36,7 @@
 | `certificate_purpose` | enum | 否 | `STANDARD`（默认）/`BREAK_GLASS_CACHE` | 标准短时效证书或预签发离线缓存证书 |
 | `break_glass_entitlement_id` | string | 条件 | `BREAK_GLASS_CACHE` 必填 | 限时应急授权 ID |
 | `public_key_fingerprint_sha256` | `Sha256Fingerprint` | 否 | 服务端必须重算并比对 | 供审批 UI 展示；不一致返回 422 |
-| `ttl_seconds` | integer | 是 | STANDARD 60–3600；BREAK_GLASS_CACHE 300–604800 | 期望有效期；标准证书默认 300s、最大 3600s；缓存证书默认 24h、最大 7d。此条以 JSON Schema 为准 |
+| `ttl_seconds` | integer | 是 | STANDARD 60–3600；BREAK_GLASS_CACHE 300–604800 | 请求必须显式提供，Schema 不省略默认。STANDARD Schema 默认 300s、最大 3600s；BREAK_GLASS_CACHE 推荐客户端默认 `86400`（24h），CA policy `break_glass_ttl_cap_seconds` 默认 `86400`、最大 `604800`（7d），并受 entitlement `ttl_seconds` 与剩余窗口收紧；证书 `not_after <= entitlement.not_after`。不声称服务端会省略默认。此条以 JSON Schema 为准 |
 | `principals` | array<`Principal`> | 是 | 1–16，唯一 | 目标 SSH 账号；禁止 UUID |
 | `audit` | `AuditContext` | 是 | 见 §3 | 审计元数据；不可信输入 |
 | `certificate_options` | `CertificateOptions` | 否 | 见 §2.1 | 请求的 OpenSSH 扩展/关键选项 |
@@ -184,12 +184,13 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 
 当 CA 不可达时，允许使用**预签发缓存证书**（v1 唯一离线签发替代方案）：
 
+- **人工批准的授权（BreakGlass entitlement）**：`BreakGlassEntitlement` 是管理员人工批准的限时应急授权；有效 entitlement + 在线 CA + 策略 `break_glass_allowed=true` 下，缓存证书首次签发与 6h 续期不再逐次人工审批，`required_approvals` 不阻塞缓存证书。entitlement 批准覆盖续期审批的权衡见 `docs/adr/0001-break-glass-entitlement-approval.md`。
 - 绑定专用应急密钥，存 OS Keystore/TPM/Keychain，与日常临时密钥隔离。
-- 默认 TTL 24 小时，部署可调上限 7 天；最多 5 个 Target。
+- `ttl_seconds` 必填 300–604800s；推荐客户端默认 `86400`（24h），策略 `break_glass_ttl_cap_seconds` 默认 `86400`（最大 `604800`/7d），并受 entitlement `ttl_seconds` 与剩余窗口收紧；证书 `not_after <= entitlement.not_after`。最多 5 个 Target。
 - 禁止端口转发、agent 转发、X11；可配置 `force-command`/`source-address`。
-- 在线时每 6 小时自动续期；CA 可吊销缓存证书序列号。
-- 离线激活必须本地再认证、填写 reason、显式确认，并产生高优先级审计事件；恢复联网后补传审计。
-- Emergency CA（离线 CA 私钥）作为 v1.1 可选兜底：仅在缓存过期/未覆盖目标时启用，要求双人物理授权，TTL ≤ 15 分钟。
+- 在线时每 6 小时自动续期（复用 `POST /v1/certificates`，无独立续期端点、无 `replaces_request_id`）；每 24h 要求一次本地再认证；entitlement 撤销会把未过期缓存证书序列号加入 KRL，entitlement 过期停止续期（已有证书按 `not_after` 自然失效），设备撤销沿用 `clear_break_glass_cache`。
+- 离线激活必须本地再认证、填写 reason、显式确认，并产生单个高优先级 `BREAK_GLASS_ACTIVATION` 审计事件（`SUCCEEDED|FAILED`）；恢复联网后随审计批次补传。
+- Emergency CA 不进入 v1.5/v1，无端点；仅作为 v1.1 可选后续：仅在缓存过期/未覆盖目标时启用，离线私钥/HSM/智能卡 + Shamir k-of-n、双人物理授权、TTL ≤ 15 分钟，需单独契约/tag。
 
 ### 3.4 离线认证
 
@@ -253,7 +254,16 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `Policy_ID` | string | 否 | 命中的策略 ID |
 | `Policy_Decision` | `ALLOW`/`DENY` | 否 | 策略结论 |
 | `Policy_Reasons` | array<string> | 否 | 策略原因 |
-| `Request_Origin` | enum | 是 | `CLI` / `WINDOWS_APPROVAL` / `SYSTEM` |
+| `Request_Origin` | enum | 是 | `CLI` / `WINDOWS_APPROVAL` / `SYSTEM` / `BREAK_GLASS`；`BREAK_GLASS` 仅用于 `BREAK_GLASS_ACTIVATION` |
+| `Break_Glass_Entitlement_ID` | string | 条件 | 1–128，pattern `^[A-Za-z0-9._:-]+$`；`BREAK_GLASS_ACTIVATION` 必填，其他事件禁止 |
+| `Cached_Certificate_Serial` | string(decimal) | 条件 | `^[0-9]{1,40}$`；`BREAK_GLASS_ACTIVATION` 必填，其他事件禁止 |
+| `Activation_Result` | enum | 条件 | `SUCCEEDED` / `FAILED`；`BREAK_GLASS_ACTIVATION` 必填，其他事件禁止 |
+| `Activation_Mode` | enum | 条件 | 仅 `OFFLINE`；`BREAK_GLASS_ACTIVATION` 必填，其他事件禁止 |
+| `Activation_Reason` | string | 条件 | 1–1024，禁止 NUL/CR/LF；`BREAK_GLASS_ACTIVATION` 必填，其他事件禁止 |
+| `Failure_Reason` | string | 条件 | 1–1024，禁止 NUL/CR/LF；仅 `Activation_Result=FAILED` 必填且允许，`SUCCEEDED` 与非激活事件禁止 |
+| `Reauthenticated` | boolean | 条件 | `BREAK_GLASS_ACTIVATION` 必填；`SUCCEEDED` 必须为 `true`；`FAILED` 如实记录；其他事件禁止 |
+| `Explicit_Confirmed` | boolean | 条件 | `BREAK_GLASS_ACTIVATION` 必填；`SUCCEEDED` 必须为 `true`；`FAILED` 如实记录；其他事件禁止 |
+| `Reauth_Method` | `AuthMethod` | 条件 | 不得为 `LOCAL_GRANT`；`SUCCEEDED` 必填；`FAILED && Reauthenticated=true` 必填；其他事件禁止 |
 | `Attestation_Verified` | boolean | 否 | 断言是否通过验证 |
 | `Attestation` | `Attestation` | 否 | 原始断言 |
 | `Prev_Record_Hash` | hex64 | 否 | 上一条记录哈希（哈希链） |
@@ -266,6 +276,16 @@ LocalGrant 审计条件规则（JSON Schema `allOf` 已编码）：
 - `Local_Grant_Status=REJECTED:<REASON>` → `Grant_ID` + `Grant_Type=LOCAL_GRANT` + `EventType=ISSUANCE_FAILED`，且 `Auto_Sign` 不得为 `true`。
 - 不定义 `Approval_Method=LOCAL_GRANT → Auto_Sign=true` 反向规则，v1.3.0 遗留事件仍可校验。
 - CA 是 approval/grant 审计唯一事实源；客户端不写 approval/grant 事件。设备生命周期事件见 §13.5，独立于 `AuditEvent`。
+
+BreakGlass 激活事件审计规则（JSON Schema `allOf` 已编码）：
+
+- `EventType=BREAK_GLASS_ACTIVATION` 条件必填：`Certificate_Purpose=BREAK_GLASS_CACHE`、`Request_Origin=BREAK_GLASS`、`Activation_Mode=OFFLINE`、`Break_Glass_Entitlement_ID`、`Cached_Certificate_Serial`、`PublicKey_Fingerprint_SHA256`、`Activation_Result`、`Activation_Reason`、`Reauthenticated`、`Explicit_Confirmed`；并禁止 `Certificate_Serial`（必须使用 `Cached_Certificate_Serial`）。
+- 所有 BreakGlass 专用字段（`Break_Glass_Entitlement_ID`、`Cached_Certificate_Serial`、`Activation_Result`、`Activation_Mode`、`Activation_Reason`、`Failure_Reason`、`Reauthenticated`、`Explicit_Confirmed`、`Reauth_Method`）与 `Request_Origin=BREAK_GLASS` 在 `EventType != BREAK_GLASS_ACTIVATION` 时禁止。
+- `Activation_Result=SUCCEEDED`：`Reauthenticated=true`、`Explicit_Confirmed=true`、`Reauth_Method` 必填且非 `LOCAL_GRANT`；`Failure_Reason` 不得出现。
+- `Activation_Result=FAILED`：`Failure_Reason` 必填；`Reauthenticated=true` 时也必填 `Reauth_Method`（非 `LOCAL_GRANT`），`Reauthenticated=false` 时可省略；布尔值如实记录。
+- `Reauth_Method` 属性本身使用 `AuthMethod` ref 且 `not const LOCAL_GRANT`。
+- 语义：`RequestID` = 原缓存证书请求 ID；`EventTime` 为激活/失败发生时间（允许历史时间），`RecordedAt` 为本地写入时间，batch `sent_at` 为上报时间；CA 校验 `EventTime <= RecordedAt <= batch.sent_at`（严格 UTC RFC3339Nano 解析）。违规按事件拒绝，不新增 receipt code：202 批次 `rejected[].code=VALIDATION_FAILED`，message 指明 `EventTime/RecordedAt/sent_at`。
+- 不要求逐事件签名，由 batch 设备签名覆盖；客户端不产生 approval/grant 审计。激活事件由设备本地产生、恢复联网后补传。
 
 ### 4.1 `EventType`
 
@@ -280,6 +300,7 @@ LocalGrant 审计条件规则（JSON Schema `allOf` 已编码）：
 | `REQUEST_EXPIRED` | 超过审批截止时间 |
 | `REQUEST_CANCELLED` | 调用方撤销 |
 | `CERTIFICATE_REVOKED` | 紧急吊销并进入 KRL |
+| `BREAK_GLASS_ACTIVATION` | 设备离线激活/尝试激活缓存证书，单个事件用 `Activation_Result=SUCCEEDED\|FAILED` 区分成功/失败（不拆两个事件） |
 
 ---
 
@@ -323,6 +344,7 @@ LocalGrant 审计条件规则（JSON Schema `allOf` 已编码）：
 | `fingerprint_sha256` | fingerprint | 是 | 证书指纹 |
 | `certificate_type` | const `user` | 是 | 用户证书 |
 | `certificate_purpose` | enum | 否 | `STANDARD` / `BREAK_GLASS_CACHE` |
+| `break_glass_entitlement_id` | string | 条件 | 1–128，pattern `^[A-Za-z0-9._:-]+$`；`certificate_purpose=BREAK_GLASS_CACHE` 时必填，`STANDARD` 或缺省时禁止出现 |
 | `issued_at` | timestamp | 是 | 签发时间 |
 | `extensions` | object | 否 | 策略收紧后的最终扩展 |
 
@@ -457,7 +479,20 @@ RFC 9457 `application/problem+json`。
 | `retry_after_seconds` | integer | 否 | 建议重试 |
 | `errors` | array | 否 | `field`/`code`/`message` |
 
-`code` 取值：`UNAUTHENTICATED`、`FORBIDDEN`、`DEVICE_MISMATCH`、`VALIDATION_FAILED`、`PRINCIPAL_INVALID`、`PUBLIC_KEY_INVALID`、`TTL_OUT_OF_POLICY`、`IDEMPOTENCY_CONFLICT`、`REQUEST_NOT_FOUND`、`REQUEST_EXPIRED`、`REVISION_CONFLICT`、`APPROVAL_ALREADY_DECIDED`、`SIGNING_FAILED`、`RATE_LIMITED`、`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`。
+`code` 取值：`UNAUTHENTICATED`、`FORBIDDEN`、`DEVICE_MISMATCH`、`VALIDATION_FAILED`、`PRINCIPAL_INVALID`、`PUBLIC_KEY_INVALID`、`TTL_OUT_OF_POLICY`、`IDEMPOTENCY_CONFLICT`、`REQUEST_NOT_FOUND`、`REQUEST_EXPIRED`、`REVISION_CONFLICT`、`APPROVAL_ALREADY_DECIDED`、`SIGNING_FAILED`、`BREAK_GLASS_ENTITLEMENT_NOT_FOUND`、`BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`、`BREAK_GLASS_ENTITLEMENT_INVALID`、`BREAK_GLASS_ENTITLEMENT_EXPIRED`、`BREAK_GLASS_ENTITLEMENT_REVOKED`、`BREAK_GLASS_TARGET_NOT_ALLOWED`、`RATE_LIMITED`、`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`。
+
+BreakGlass 错误码映射（v1.5.0）：
+
+| code | HTTP | 场景 |
+|---|---|---|
+| `BREAK_GLASS_ENTITLEMENT_NOT_FOUND` | 404 | GET/revoke 未知 `entitlement_id`，或 GET 设备 Subject 不匹配（不泄漏存在性） |
+| `BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED` | 409 | 已撤销后使用新 `Idempotency-Key` 再次撤销；同 key+同体仍优先回放已存 200 |
+| `BREAK_GLASS_ENTITLEMENT_INVALID` | 422 | entitlement 未知/格式错误/`SCHEDULED` 未生效/请求引用无效 |
+| `BREAK_GLASS_ENTITLEMENT_EXPIRED` | 422 | 缓存证书请求引用的 entitlement 已过期 |
+| `BREAK_GLASS_ENTITLEMENT_REVOKED` | 422 | 缓存证书请求引用的 entitlement 已撤销 |
+| `BREAK_GLASS_TARGET_NOT_ALLOWED` | 422 | 请求 Target 不在 entitlement `target_uuids` 中 |
+
+创建 entitlement 的字段/窗口/target 数量/TTL 校验使用 400 `VALIDATION_FAILED`；同 `Idempotency-Key` 不同请求体使用 409 `IDEMPOTENCY_CONFLICT`；未知/不匹配 GET/revoke 一律 404；非管理员 revoke 返回 401/403。
 
 ---
 
@@ -488,11 +523,17 @@ RFC 9457 `application/problem+json`。
 | 20 | `required_approvals=2` 需要两个不同 `Subject_UUID`，且至少一个非发起人；`SINGLE_DEVICE` 模式仅允许 1 | `VALIDATION_FAILED` |
 | 21 | 审批设备 60 天无审批或 30 天无心跳，`approval_capable` 自动置 false 并记审计 | 设备状态变更 |
 | 22 | `LocalGrant` 不跨重启；锁屏/退出/撤销后必须失效 | 客户端状态 |
-| 23 | BreakGlass 缓存证书默认 24h、最大 7d、最多 5 个 Target；超出需策略显式放宽 | `TTL_OUT_OF_POLICY` |
+| 23 | BreakGlass 缓存证书 `ttl_seconds` 300–604800s（客户端/策略默认 86400、policy cap 默认 86400 最大 604800）、最多 5 个 Target；超出需策略显式放宽；证书 `not_after <= entitlement.not_after` | `TTL_OUT_OF_POLICY` / `BREAK_GLASS_TARGET_NOT_ALLOWED` |
 | 24 | 离线且无有效缓存证书时禁止签发；不得用本地 grant 绕过 CA 在线要求 | `SERVICE_UNAVAILABLE` |
 | 25 | `AuditEvent` LocalGrant 条件规则：`Grant_ID` → `Grant_Type`+`Local_Grant_Status`；`Auto_Sign=true` → `APPROVAL_GRANTED`+`Grant_ID`+`Grant_Type=LOCAL_GRANT`+`Local_Grant_Status=VERIFIED`+`Approval_Method=LOCAL_GRANT`；`REJECTED:*` → `Grant_ID`+`Grant_Type=LOCAL_GRANT`+`ISSUANCE_FAILED` 且 `Auto_Sign` 非 true | `VALIDATION_FAILED` |
 | 26 | `GET /v1/devices/{device_uuid}` 与 `/events`：设备令牌只能访问自身设备，非自身返回 404；管理令牌可访问任意设备；事件 `limit` 1–200、非法 `limit`/游标返回 400 | `FORBIDDEN` / `REQUEST_NOT_FOUND` / `VALIDATION_FAILED` |
 | 27 | LocalGrant 有效期 `0 < expires_at - issued_at <= 24h`；客户端 1–1440 分钟、默认 15、最大 24h，锁屏/退出/重启清除 | `VALIDATION_FAILED`（CA 跟进） |
+| 28 | BreakGlass entitlement 窗口 `not_before < not_after` 且 `not_after - not_before <= 1296000s`（15d）；`target_uuids` 1–5 唯一；`ttl_seconds` 300–604800；`approved_by` 1–256、`reason` 1–1024 禁 NUL/CR/LF | `VALIDATION_FAILED`（400） |
+| 29 | Entitlement 状态在每次读取/创建响应/幂等回放时按当前时间重算：`revoked_at != null ⇒ REVOKED`（优先于过期）；否则 `now < not_before ⇒ SCHEDULED`、`not_before <= now < not_after ⇒ ACTIVE`、`now >= not_after ⇒ EXPIRED`；未撤销 `revoked_at`/`revocation_reason` 必须为 null，`REVOKED` 时两者非 null | 服务端状态推导 |
+| 30 | `BREAK_GLASS_CACHE` 请求必须引用有效 `ACTIVE` entitlement，且 Subject/Target/TTL/窗口匹配策略 `break_glass_allowed`；`required_approvals` 不阻塞缓存证书；错误码 `BREAK_GLASS_ENTITLEMENT_INVALID/EXPIRED/REVOKED`、`BREAK_GLASS_TARGET_NOT_ALLOWED`；entitlement 撤销将未过期缓存证书序列号加入 KRL | 422 / KRL |
+| 31 | `BREAK_GLASS_ACTIVATION` 事件条件必填与互斥（见 §4）；`SUCCEEDED` 需 `Reauthenticated=true`、`Explicit_Confirmed=true`、`Reauth_Method` 非 `LOCAL_GRANT` 且无 `Failure_Reason`；`FAILED` 需 `Failure_Reason`；`Certificate_Serial` 禁止；非激活事件禁止 BreakGlass 字段与 `Request_Origin=BREAK_GLASS` | `VALIDATION_FAILED` |
+| 32 | `BREAK_GLASS_ACTIVATION` 时间语义 `EventTime <= RecordedAt <= batch.sent_at`（严格 UTC RFC3339Nano，`EventTime` 可历史）；违规按事件拒绝，202 receipt `rejected[].code=VALIDATION_FAILED` 且 message 指明 `EventTime/RecordedAt/sent_at` | `VALIDATION_FAILED`（事件级） |
+| 33 | `IssuedCertificate.break_glass_entitlement_id`：`certificate_purpose=BREAK_GLASS_CACHE` 必填，`STANDARD`/缺省禁止 | `VALIDATION_FAILED` |
 
 ---
 
@@ -676,12 +717,63 @@ ConnectionMode == DIRECT?
 
 ## 15. 离线缓存证书
 
-- `certificate_purpose=BREAK_GLASS_CACHE` 时 TTL 300–604800 秒，必须提供 `break_glass_entitlement_id`。
+- `certificate_purpose=BREAK_GLASS_CACHE` 时 `ttl_seconds` 必填 300–604800 秒，必须提供 `break_glass_entitlement_id`；推荐客户端默认 `86400`，CA policy `break_glass_ttl_cap_seconds` 默认 `86400`（最大 `604800`），并受 entitlement `ttl_seconds` / 剩余窗口收紧；不声称服务端省略默认，Schema 不新增默认值。
+- 有效 entitlement + 在线 CA + 策略 `break_glass_allowed=true` 时，首次签发与 6h 续期不再逐次人工审批，`required_approvals` 不阻塞缓存证书；entitlement 批准覆盖续期审批的权衡见 ADR 0001。
 - 专用应急密钥存 OS Keystore/TPM；日常临时密钥不复用。
-- 默认 24h、最大 7d、最多 5 个 Target；禁止端口/agent/X11 转发。
-- 在线每 6h 自动续期，但每 24h 要求一次再认证；CA 可随时按序列号吊销。
-- 离线激活必须本地再认证 + reason + 显式确认；恢复联网后补审计。
-- Emergency CA 作为 v1.1 可选兜底，仅在缓存过期/未覆盖目标时启用，TTL ≤ 15 分钟。
+- 最多 5 个 Target；禁止端口/agent/X11 转发。
+- 在线每 6h 自动续期（复用 `POST /v1/certificates`），但每 24h 要求一次再认证；CA 可随时按序列号吊销。
+- entitlement 撤销使其未过期缓存证书序列号进入 KRL；entitlement 过期停止续期（证书按 `not_after` 自然失效）；设备撤销沿用 `clear_break_glass_cache`。
+- 离线激活必须本地再认证 + reason + 显式确认，并产生单个 `BREAK_GLASS_ACTIVATION` 审计事件（成功/失败用 `Activation_Result` 区分）；恢复联网后补审计。
+- Emergency CA 不进入 v1.5/v1，无端点；仅作为 v1.1 可选后续（单独契约/tag），仅在缓存过期/未覆盖目标时启用：离线 HSM/智能卡、Shamir k-of-n、双人物理授权、TTL ≤ 15 分钟。
+
+## 16. BreakGlass entitlement
+
+`schemas/break-glass-entitlement.schema.json` 顶层为 `BreakGlassEntitlementCreateRequest`（`POST /v1/break-glass/entitlements` 请求体），`$defs` 定义 `BreakGlassEntitlement`、`BreakGlassEntitlementRevokeRequest`、`BreakGlassEntitlementRevocationResponse`。
+
+### 16.1 `BreakGlassEntitlementCreateRequest`
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `subject_uuid` | `Uuid` | 是 | — | 授权的 Subject |
+| `target_uuids` | array<`Uuid`> | 是 | 1–5，唯一 | 覆盖的 Target 设备 |
+| `ttl_seconds` | integer | 是 | 300–604800 | 单张缓存证书 TTL 上限（客户端/策略默认 86400） |
+| `not_before` | timestamp | 是 | 严格早于 `not_after` | 窗口开始；窗口 ≤1296000s（15d） |
+| `not_after` | timestamp | 是 | 窗口 ≤15d | 窗口结束；缓存证书 `not_after <= entitlement.not_after` |
+| `approved_by` | string | 是 | 1–256，禁 NUL/CR/LF | 批准人/批准主体 |
+| `reason` | string | 是 | 1–1024，禁 NUL/CR/LF | 业务理由 |
+
+`additionalProperties: false`。字段/窗口/target 数量/TTL 校验失败返回 400 `VALIDATION_FAILED`（语义窗口校验同时在 `scripts/validate_contract.py` 显式执行）。
+
+### 16.2 `BreakGlassEntitlement`
+
+| 字段 | 类型 | 必填 | 约束 | 说明 |
+|---|---|---|---|---|
+| `entitlement_id` | string | 是 | 1–128，pattern `^[A-Za-z0-9._:-]+$` | 服务端生成 |
+| `subject_uuid` | `Uuid` | 是 | — | 同创建请求 |
+| `target_uuids` | array<`Uuid`> | 是 | 1–5，唯一 | 同创建请求 |
+| `ttl_seconds` | integer | 是 | 300–604800 | 同创建请求 |
+| `not_before` / `not_after` | timestamp | 是 | 窗口 ≤1296000s | 同创建请求 |
+| `approved_by` | string | 是 | 1–256，禁 NUL/CR/LF | 同创建请求 |
+| `reason` | string | 是 | 1–1024，禁 NUL/CR/LF | 同创建请求 |
+| `status` | enum | 是 | `SCHEDULED`/`ACTIVE`/`EXPIRED`/`REVOKED` | 每次读/创建响应/幂等回放按当前时间重算 |
+| `created_at` | timestamp | 是 | — | 创建时间 |
+| `revoked_at` | timestamp\|null | 是（可空） | 未撤销必须 null；`REVOKED` 时非 null | 撤销时间 |
+| `revocation_reason` | string\|null | 是（可空） | 1–1024，禁 NUL/CR/LF；未撤销必须 null；`REVOKED` 时非 null | 撤销理由 |
+
+状态优先级/边界：`revoked_at != null ⇒ REVOKED`（即使已过 `not_after`）；否则 `now < not_before ⇒ SCHEDULED`；`not_before <= now < not_after ⇒ ACTIVE`；`now >= not_after ⇒ EXPIRED`。
+
+### 16.3 撤销请求与响应
+
+- `BreakGlassEntitlementRevokeRequest`：`{reason}` 必填，string 1–1024，禁 NUL/CR/LF，`additionalProperties: false`。
+- `BreakGlassEntitlementRevocationResponse`：`{entitlement, revoked_cache_certificates}`，`revoked_cache_certificates` 为必填 integer ≥0（未过期并加入 KRL 的缓存证书数）。
+
+### 16.4 API 与幂等
+
+- `POST /v1/break-glass/entitlements`：`mtls+adminToken`，`Idempotency-Key` 必填；201 返回 `BreakGlassEntitlement`。
+- `GET /v1/break-glass/entitlements/{entitlement_id}`：`mtls+deviceToken`（已认证设备注册的 `subject_uuid == entitlement.subject_uuid`，不要求 target 命中）或 `mtls+adminToken`（任意）；返回裸 `BreakGlassEntitlement`；未知/不匹配一律 404 `BREAK_GLASS_ENTITLEMENT_NOT_FOUND`。
+- `POST /v1/break-glass/entitlements/{entitlement_id}/revoke`：`mtls+adminToken`，`Idempotency-Key` 必填；200/400/401/403/404/409/422/429/503。
+- 幂等：同 `Idempotency-Key` + 同请求体返回已存储结果（含已撤销后的回放，优先 200/201 而非 409）；同 key 不同体 409 `IDEMPOTENCY_CONFLICT`；已撤销后新 key 再撤销 409 `BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`。
+- 创建/撤销不新增 v1.5 `AuditEvent` 类型；`approved_by`/`reason`/时间戳/撤销信息存于 entitlement 对象，CA 内部管理审计不写入 v1.5 `AuditEvent`。
 
 ### 3.5 IP 校准与有效公网 IP
 

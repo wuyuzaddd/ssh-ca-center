@@ -109,6 +109,7 @@ const (
 	RequestOriginCLI             RequestOrigin = "CLI"
 	RequestOriginWindowsApproval RequestOrigin = "WINDOWS_APPROVAL"
 	RequestOriginSystem          RequestOrigin = "SYSTEM"
+	RequestOriginBreakGlass      RequestOrigin = "BREAK_GLASS"
 )
 
 // PolicyDecision is the outcome reported by the policy provider.
@@ -206,6 +207,33 @@ const (
 	EventTypeRequestExpired        EventType = "REQUEST_EXPIRED"
 	EventTypeRequestCancelled      EventType = "REQUEST_CANCELLED"
 	EventTypeCertificateRevoked    EventType = "CERTIFICATE_REVOKED"
+	EventTypeBreakGlassActivation  EventType = "BREAK_GLASS_ACTIVATION"
+)
+
+// BreakGlassEntitlementStatus is the time-derived state of an entitlement.
+// REVOKED takes priority whenever revoked_at is non-null.
+type BreakGlassEntitlementStatus string
+
+const (
+	BreakGlassEntitlementStatusScheduled BreakGlassEntitlementStatus = "SCHEDULED"
+	BreakGlassEntitlementStatusActive    BreakGlassEntitlementStatus = "ACTIVE"
+	BreakGlassEntitlementStatusExpired   BreakGlassEntitlementStatus = "EXPIRED"
+	BreakGlassEntitlementStatusRevoked   BreakGlassEntitlementStatus = "REVOKED"
+)
+
+// ActivationResult is the outcome of a BREAK_GLASS_ACTIVATION event.
+type ActivationResult string
+
+const (
+	ActivationResultSucceeded ActivationResult = "SUCCEEDED"
+	ActivationResultFailed    ActivationResult = "FAILED"
+)
+
+// ActivationMode is the offline activation mode for BreakGlass cache use.
+type ActivationMode string
+
+const (
+	ActivationModeOffline ActivationMode = "OFFLINE"
 )
 
 // ---------------------------------------------------------------- common ----
@@ -376,6 +404,19 @@ type AuditEvent struct {
 	CertificateValidAfter  *time.Time `json:"Certificate_Valid_After,omitempty"`
 	CertificateValidBefore *time.Time `json:"Certificate_Valid_Before,omitempty"`
 
+	// BreakGlass offline activation fields. Required on
+	// EventType=BREAK_GLASS_ACTIVATION and forbidden on every other EventType.
+	// Certificate_Serial is forbidden on activation; use CachedCertificateSerial.
+	BreakGlassEntitlementID string           `json:"Break_Glass_Entitlement_ID,omitempty"`
+	CachedCertificateSerial string           `json:"Cached_Certificate_Serial,omitempty"`
+	ActivationResult        ActivationResult `json:"Activation_Result,omitempty"`
+	ActivationMode          ActivationMode   `json:"Activation_Mode,omitempty"`
+	ActivationReason        string           `json:"Activation_Reason,omitempty"`
+	FailureReason           string           `json:"Failure_Reason,omitempty"`
+	Reauthenticated         *bool            `json:"Reauthenticated,omitempty"`
+	ExplicitConfirmed       *bool            `json:"Explicit_Confirmed,omitempty"`
+	ReauthMethod            AuthMethod       `json:"Reauth_Method,omitempty"`
+
 	ApproverUUID              *UUID      `json:"Approver_UUID,omitempty"`
 	ApproverAccount           string     `json:"Approver_Account,omitempty"`
 	ApprovalMethod            AuthMethod `json:"Approval_Method,omitempty"`
@@ -481,18 +522,19 @@ type IssuanceFailure struct {
 
 // IssuedCertificate is a short-lived OpenSSH user certificate.
 type IssuedCertificate struct {
-	Certificate        string                 `json:"certificate"`
-	CAKeyID            string                 `json:"ca_key_id"`
-	Serial             string                 `json:"serial"`
-	KeyID              string                 `json:"key_id"`
-	Principals         []string               `json:"principals"`
-	ValidAfter         time.Time              `json:"valid_after"`
-	ValidBefore        time.Time              `json:"valid_before"`
-	FingerprintSHA256  string                 `json:"fingerprint_sha256"`
-	CertificateType    string                 `json:"certificate_type"` // "user"
-	CertificatePurpose CertificatePurpose     `json:"certificate_purpose,omitempty"`
-	IssuedAt           time.Time              `json:"issued_at"`
-	Extensions         *CertificateExtensions `json:"extensions,omitempty"`
+	Certificate             string                 `json:"certificate"`
+	CAKeyID                 string                 `json:"ca_key_id"`
+	Serial                  string                 `json:"serial"`
+	KeyID                   string                 `json:"key_id"`
+	Principals              []string               `json:"principals"`
+	ValidAfter              time.Time              `json:"valid_after"`
+	ValidBefore             time.Time              `json:"valid_before"`
+	FingerprintSHA256       string                 `json:"fingerprint_sha256"`
+	CertificateType         string                 `json:"certificate_type"` // "user"
+	CertificatePurpose      CertificatePurpose     `json:"certificate_purpose,omitempty"`
+	BreakGlassEntitlementID string                 `json:"break_glass_entitlement_id,omitempty"`
+	IssuedAt                time.Time              `json:"issued_at"`
+	Extensions              *CertificateExtensions `json:"extensions,omitempty"`
 }
 
 // CertificateExtensions is the effective extension set after policy enforcement.
@@ -776,6 +818,51 @@ type RejectedAuditEvent struct {
 	EventID UUID   `json:"event_id"`
 	Code    string `json:"code"` // VALIDATION_FAILED | DUPLICATE | STORE_UNAVAILABLE
 	Message string `json:"message"`
+}
+
+// ------------------------------------------------------ break-glass --------
+
+// BreakGlassEntitlementCreateRequest is the POST /v1/break-glass/entitlements
+// body. An approved, time-bounded emergency entitlement authorizes cache
+// certificate issuance and 6h renewal without per-renewal human approval.
+type BreakGlassEntitlementCreateRequest struct {
+	SubjectUUID UUID      `json:"subject_uuid"`
+	TargetUUIDs []UUID    `json:"target_uuids"`
+	TTLSeconds  int       `json:"ttl_seconds"`
+	NotBefore   time.Time `json:"not_before"`
+	NotAfter    time.Time `json:"not_after"`
+	ApprovedBy  string    `json:"approved_by"`
+	Reason      string    `json:"reason"`
+}
+
+// BreakGlassEntitlement is returned by create/get/revoke APIs. RevokedAt and
+// RevocationReason are required nullable fields; both are null until revoked.
+type BreakGlassEntitlement struct {
+	EntitlementID    string                      `json:"entitlement_id"`
+	SubjectUUID      UUID                        `json:"subject_uuid"`
+	TargetUUIDs      []UUID                      `json:"target_uuids"`
+	TTLSeconds       int                         `json:"ttl_seconds"`
+	NotBefore        time.Time                   `json:"not_before"`
+	NotAfter         time.Time                   `json:"not_after"`
+	ApprovedBy       string                      `json:"approved_by"`
+	Reason           string                      `json:"reason"`
+	Status           BreakGlassEntitlementStatus `json:"status"`
+	CreatedAt        time.Time                   `json:"created_at"`
+	RevokedAt        *time.Time                  `json:"revoked_at"`
+	RevocationReason *string                     `json:"revocation_reason"`
+}
+
+// BreakGlassEntitlementRevokeRequest is the POST
+// /v1/break-glass/entitlements/{entitlement_id}/revoke body.
+type BreakGlassEntitlementRevokeRequest struct {
+	Reason string `json:"reason"`
+}
+
+// BreakGlassEntitlementRevocationResponse reports the revoked entitlement and
+// the number of unexpired cache certificates added to the KRL.
+type BreakGlassEntitlementRevocationResponse struct {
+	Entitlement              BreakGlassEntitlement `json:"entitlement"`
+	RevokedCacheCertificates int                   `json:"revoked_cache_certificates"`
 }
 
 // --------------------------------------------------------------- errors ----

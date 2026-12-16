@@ -6,12 +6,12 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.4.0` |
-| OpenAPI `info.version` | `1.4.0` |
+| 契约 tag | `contract-v1.5.0` |
+| OpenAPI `info.version` | `1.5.0` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | 设备生命周期事件 `SchemaVersion` | `1.0` |
 | CA 公钥 bundle `schema_version` | `1.0` |
-| 冻结日期 | 2026-12-15 |
+| 冻结日期 | 2026-12-16 |
 | 路径版本 | `/v1` |
 
 冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag。
@@ -109,14 +109,32 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.4.0` tag。
+1. 从本契约仓库检出 `contract-v1.5.0` tag。
 2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
 
-## 6. v1.4.0 变更摘要
+## 6. 变更摘要
+
+### v1.5.0
+
+- **Additive only**：所有既有字段、必填性、枚举值与 `AuditEvent.SchemaVersion=1.0` 保持不变；v1.4.0 校验与客户端继续向后兼容。不修改 `certificate-request` 既有 `BREAK_GLASS_CACHE` 条件/TTL/单 Principal/禁转发，也不改 `ttl_seconds` required/range/default。
+- **BreakGlass entitlement schema**：新增 `schemas/break-glass-entitlement.schema.json`，顶层为 `BreakGlassEntitlementCreateRequest`（`subject_uuid`、1–5 唯一 `target_uuids`、`ttl_seconds` 300–604800、`not_before < not_after` 且窗口 ≤15d/1296000s、`approved_by` 1–256、`reason` 1–1024）；`$defs` 含 `BreakGlassEntitlement`、`BreakGlassEntitlementRevokeRequest`、`BreakGlassEntitlementRevocationResponse`。`entitlement_id` 为 1–128 字符、pattern `^[A-Za-z0-9._:-]+$`；`revoked_at` / `revocation_reason` 为 required 且 nullable，未撤销时为 null，`REVOKED` 时两者非 null；`status` 按当前时间与 `revoked_at` 推导（`REVOKED` 优先于 `EXPIRED`）。
+- **BreakGlass 管理 API（OpenAPI 1.5.0）**：新增标签 `BreakGlass` 与三个端点：
+  - `POST /v1/break-glass/entitlements`（`mtls+adminToken`，必填 `Idempotency-Key`，201 返回 `BreakGlassEntitlement`）；
+  - `GET /v1/break-glass/entitlements/{entitlement_id}`（`mtls+deviceToken` 且设备 Subject 匹配，或 `mtls+adminToken` 任意；未知/不匹配 404，返回裸 `BreakGlassEntitlement`）；
+  - `POST /v1/break-glass/entitlements/{entitlement_id}/revoke`（`mtls+adminToken`，必填 `Idempotency-Key`，200 返回 `{entitlement, revoked_cache_certificates}`）。
+  均使用标准 Problem 400/401/403/404/409/422/429/503；幂等规则为同 key+同体回放已存结果（含已撤销后）、同 key 不同体 409 `IDEMPOTENCY_CONFLICT`、已撤销后新 key 再撤销 409 `BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`。`adminToken` 说明明确高权限操作由 CA 记录内部管理审计（不写入 v1.5 `AuditEvent`）。
+- **Problem 错误码新增**：`BREAK_GLASS_ENTITLEMENT_NOT_FOUND`（404）、`BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`（409）、`BREAK_GLASS_ENTITLEMENT_INVALID`（422）、`BREAK_GLASS_ENTITLEMENT_EXPIRED`（422）、`BREAK_GLASS_ENTITLEMENT_REVOKED`（422）、`BREAK_GLASS_TARGET_NOT_ALLOWED`（422）。
+- **AuditEvent 单激活事件**：`EventType` 新增 `BREAK_GLASS_ACTIVATION`，`Request_Origin` 新增 `BREAK_GLASS`，`SchemaVersion` 保持 `1.0`。新增可选/条件字段：`Break_Glass_Entitlement_ID`、`Cached_Certificate_Serial`、`Activation_Result`（`SUCCEEDED|FAILED`）、`Activation_Mode`（`OFFLINE`）、`Activation_Reason`、`Failure_Reason`、`Reauthenticated`、`Explicit_Confirmed`、`Reauth_Method`（`AuthMethod` 且非 `LOCAL_GRANT`）。激活事件条件必填 `Certificate_Purpose=BREAK_GLASS_CACHE`、`Request_Origin=BREAK_GLASS`、`Activation_Mode=OFFLINE`、`Break_Glass_Entitlement_ID`、`Cached_Certificate_Serial`、`PublicKey_Fingerprint_SHA256`、`Activation_Result`、`Activation_Reason`、`Reauthenticated`、`Explicit_Confirmed`；禁止 `Certificate_Serial`；所有 BreakGlass 专用字段与 `Request_Origin=BREAK_GLASS` 在非激活事件禁止。`SUCCEEDED` 要求布尔均为 true、`Reauth_Method` 非 `LOCAL_GRANT` 且无 `Failure_Reason`；`FAILED` 要求 `Failure_Reason`，且 `Reauthenticated=true` 时要求 `Reauth_Method`。`Failure_Reason` 仅 `FAILED` 允许。
+- **激活时间校验**：`RequestID` 为原缓存证书请求 ID；`EventTime` 为激活/失败发生时间（允许历史时间），`RecordedAt` 为本地写入时间，batch `sent_at` 为上报时间。CA 校验 `EventTime <= RecordedAt <= batch.sent_at`；违规按事件拒绝：202 receipt 中 `rejected[].code=VALIDATION_FAILED`，message 指明 `EventTime/RecordedAt/sent_at`。不要求逐事件签名，由 batch 设备签名覆盖；客户端不产生 approval/grant 审计。
+- **缓存证书语义与 status**：`IssuedCertificate` 新增可选 `break_glass_entitlement_id`（≤128，pattern），`certificate_purpose=BREAK_GLASS_CACHE` 时必填，`STANDARD`/缺省时禁止；不新增 cache 列表/续期端点/`replaces_request_id`。有效缓存请求受策略 `break_glass_allowed` 与 entitlement `ACTIVE`/Subject/Target/TTL/窗口约束；`required_approvals` 不阻塞缓存证书；证书 `ttl_seconds` 客户端/策略默认 `86400`、policy `break_glass_ttl_cap_seconds` 默认 `86400`（最大 604800），且 `not_after <= entitlement.not_after`。续期复用 `POST /v1/certificates`；entitlement 撤销把未过期缓存证书序列号加入 KRL，过期停止续期，设备撤销沿用 `clear_break_glass_cache`。
+- **Emergency CA 延后**：Emergency CA 不进入 v1.5/v1，无端点；仅作为 v1.1 可选后续（单独契约/tag）记录于 `TODO.md`。
+- **下游同步**：CA 需实现 entitlement 持久化/幂等/状态推导、错误码、缓存证书签发/6h 续期/撤销 KRL 联动、激活事件 ingest 与时间校验；Windows/Linux 客户端需接入管理/查询 API、实现专用应急密钥缓存、6h 续期/24h 再认证、离线激活 UI 与审计补传，并停止产生 approval/grant 审计；各端重新生成 Go/C# 类型（Android 后置）。合并后打 annotated tag `contract-v1.5.0`。
+
+### v1.4.0
 
 - **Additive only**：所有既有字段、必填性、枚举值与 `SchemaVersion=1.0` 保持不变；v1.3.0 客户端仍可通过校验。
 - **AuditEvent 新增可选字段**：`Grant_ID`（Uuid）、`Grant_Type`（enum `LOCAL_GRANT`）、`Local_Grant_Status`（`^(VERIFIED|REJECTED:[A-Z0-9_]+)$`）、`Auto_Sign`（boolean）、`Approval_Assertion_Verified`（boolean）、`Approval_Authenticated_At`（Timestamp）。`EventType` 不新增 `LOCAL_GRANT` / `AUTO_SIGN` 值。
