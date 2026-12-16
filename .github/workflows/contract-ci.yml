@@ -27,6 +27,11 @@ jobs:
           python -m pip install --upgrade pip
           python -m pip install jsonschema referencing pyyaml openapi-spec-validator
 
+      - name: Check workflow helper scripts
+        run: |
+          find scripts -maxdepth 1 -name '*.py' -print0 | xargs -0 -r python3 -m py_compile
+          find scripts -maxdepth 1 -name '*.sh' -print0 | xargs -0 -r bash -n
+
       - name: Validate JSON Schema examples, counter-examples and OpenAPI
         run: python3 scripts/validate_contract.py
 
