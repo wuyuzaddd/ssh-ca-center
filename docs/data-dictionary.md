@@ -772,7 +772,7 @@ ConnectionMode == DIRECT?
 - `POST /v1/break-glass/entitlements`：`mtls+adminToken`，`Idempotency-Key` 必填；201 返回 `BreakGlassEntitlement`。
 - `GET /v1/break-glass/entitlements/{entitlement_id}`：`mtls+deviceToken`（已认证设备注册的 `subject_uuid == entitlement.subject_uuid`，不要求 target 命中）或 `mtls+adminToken`（任意）；返回裸 `BreakGlassEntitlement`；未知/不匹配一律 404 `BREAK_GLASS_ENTITLEMENT_NOT_FOUND`。
 - `POST /v1/break-glass/entitlements/{entitlement_id}/revoke`：`mtls+adminToken`，`Idempotency-Key` 必填；200/400/401/403/404/409/422/429/503。
-- 幂等：同 `Idempotency-Key` + 同请求体返回已存储结果（含已撤销后的回放，优先 200/201 而非 409）；同 key 不同体 409 `IDEMPOTENCY_CONFLICT`；已撤销后新 key 再撤销 409 `BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`。
+- 幂等：同 `Idempotency-Key` + 同请求体回放已存储结果（创建重放 201、撤销重放 200，含已撤销后，优先已存结果而非 409）；同 key 不同体 409 `IDEMPOTENCY_CONFLICT`；已撤销后新 key 再撤销 409 `BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED`。
 - 创建/撤销不新增 v1.5 `AuditEvent` 类型；`approved_by`/`reason`/时间戳/撤销信息存于 entitlement 对象，CA 内部管理审计不写入 v1.5 `AuditEvent`。
 
 ### 3.5 IP 校准与有效公网 IP

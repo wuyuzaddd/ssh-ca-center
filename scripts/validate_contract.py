@@ -83,6 +83,11 @@ INVALID_CASES = [
         "type",
     ),
     (
+        "break-glass-entitlement.schema.json#/$defs/BreakGlassEntitlementRevocationResponse",
+        "invalid/break-glass-entitlement.revoked-missing-revocation-reason.json",
+        ("required", "revocation_reason"),
+    ),
+    (
         "audit-event.schema.json",
         "invalid/audit-event.break-glass-succeeded-not-reauthenticated.json",
         "const",
@@ -156,9 +161,19 @@ SEMANTIC_CASES = [
         "not_before must be strictly before not_after",
     ),
     (
+        "break-glass-entitlement.schema.json",
+        "invalid/break-glass-entitlement.window-non-strict-timestamp.json",
+        "not_after must be strict UTC RFC3339Nano",
+    ),
+    (
         "audit-event.schema.json",
         "invalid/audit-event.break-glass-event-time-after-recorded.json",
         "EventTime must be <= RecordedAt",
+    ),
+    (
+        "audit-event.schema.json",
+        "invalid/audit-event.break-glass-non-strict-timestamp.json",
+        "EventTime must be strict UTC RFC3339Nano",
     ),
     (
         "audit-batch.schema.json",

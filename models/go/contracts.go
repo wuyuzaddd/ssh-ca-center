@@ -236,6 +236,10 @@ const (
 	ActivationModeOffline ActivationMode = "OFFLINE"
 )
 
+// EntitlementID is the opaque server-generated BreakGlass entitlement ID
+// (1-128 characters from [A-Za-z0-9._:-], typically a UUID).
+type EntitlementID string
+
 // ---------------------------------------------------------------- common ----
 
 // DeviceRef is an endpoint identity. DeviceUUID is audit metadata and MUST NOT
@@ -406,8 +410,8 @@ type AuditEvent struct {
 
 	// BreakGlass offline activation fields. Required on
 	// EventType=BREAK_GLASS_ACTIVATION and forbidden on every other EventType.
-	// Certificate_Serial is forbidden on activation; use CachedCertificateSerial.
-	BreakGlassEntitlementID string           `json:"Break_Glass_Entitlement_ID,omitempty"`
+	// Certificate_Serial is forbidden on activation; use Cached_Certificate_Serial.
+	BreakGlassEntitlementID EntitlementID    `json:"Break_Glass_Entitlement_ID,omitempty"`
 	CachedCertificateSerial string           `json:"Cached_Certificate_Serial,omitempty"`
 	ActivationResult        ActivationResult `json:"Activation_Result,omitempty"`
 	ActivationMode          ActivationMode   `json:"Activation_Mode,omitempty"`
@@ -532,7 +536,7 @@ type IssuedCertificate struct {
 	FingerprintSHA256       string                 `json:"fingerprint_sha256"`
 	CertificateType         string                 `json:"certificate_type"` // "user"
 	CertificatePurpose      CertificatePurpose     `json:"certificate_purpose,omitempty"`
-	BreakGlassEntitlementID string                 `json:"break_glass_entitlement_id,omitempty"`
+	BreakGlassEntitlementID EntitlementID          `json:"break_glass_entitlement_id,omitempty"`
 	IssuedAt                time.Time              `json:"issued_at"`
 	Extensions              *CertificateExtensions `json:"extensions,omitempty"`
 }
@@ -838,7 +842,7 @@ type BreakGlassEntitlementCreateRequest struct {
 // BreakGlassEntitlement is returned by create/get/revoke APIs. RevokedAt and
 // RevocationReason are required nullable fields; both are null until revoked.
 type BreakGlassEntitlement struct {
-	EntitlementID    string                      `json:"entitlement_id"`
+	EntitlementID    EntitlementID               `json:"entitlement_id"`
 	SubjectUUID      UUID                        `json:"subject_uuid"`
 	TargetUUIDs      []UUID                      `json:"target_uuids"`
 	TTLSeconds       int                         `json:"ttl_seconds"`

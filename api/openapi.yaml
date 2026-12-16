@@ -55,6 +55,8 @@ paths:
         - `principals` 仅允许目标账号名，禁止 UUID。
         - `ttl_seconds` 必填，STANDARD 60–3600s、BREAK_GLASS_CACHE 300–604800s（以 Schema 为准），会被策略裁剪到更严格的上限。
         - `BREAK_GLASS_CACHE` 需要有效且 ACTIVE 的 `break_glass_entitlement_id`、策略 `break_glass_allowed=true`，并受 entitlement Subject/Target/TTL/窗口约束；`required_approvals` 不阻塞缓存证书首次签发与 6h 续期。证书 `not_after <= entitlement.not_after`。
+        - `BREAK_GLASS_CACHE` 推荐客户端默认 `ttl_seconds=86400`；CA policy `break_glass_ttl_cap_seconds` 默认 `86400`、最大 `604800`，并受 entitlement `ttl_seconds` 与剩余窗口收紧；不改变请求 Schema 的 required/range/default。
+        - `BREAK_GLASS_CACHE` 引用校验错误（422）：`BREAK_GLASS_ENTITLEMENT_INVALID`（未知/格式错误/`SCHEDULED` 未生效/请求引用无效）、`BREAK_GLASS_ENTITLEMENT_EXPIRED`、`BREAK_GLASS_ENTITLEMENT_REVOKED`、`BREAK_GLASS_TARGET_NOT_ALLOWED`；TTL/策略拒绝使用 `TTL_OUT_OF_POLICY`。
         - 相同 `Idempotency-Key` 重放返回首次结果。
       security:
         - mtls: []
@@ -811,7 +813,7 @@ paths:
         `approved_by`、`reason`、时间戳与撤销信息保存在 entitlement 对象中；高权限操作由 CA 记录内部管理审计。
         - 字段/窗口/target 数量/TTL 校验失败返回 400 `VALIDATION_FAILED`。
         - `not_before < not_after` 且窗口 ≤ 15 天（1296000s）；`target_uuids` 1–5 个唯一 UUID；`ttl_seconds` 300–604800。
-        - 幂等：同 `Idempotency-Key` + 同请求体返回已存储结果（201 或重放 200/201）；同 key 不同体返回 409 `IDEMPOTENCY_CONFLICT`。
+        - 幂等：同 `Idempotency-Key` + 同请求体回放已存储结果（首次及重放均为 201）；同 key 不同体返回 409 `IDEMPOTENCY_CONFLICT`。
         - `status` 在每次读/创建响应/幂等回放时按当前时间与 `revoked_at` 推导：`revoked_at != null ⇒ REVOKED`；否则 `now < not_before ⇒ SCHEDULED`、`not_before <= now < not_after ⇒ ACTIVE`、`now >= not_after ⇒ EXPIRED`。
         - 有效 entitlement + 在线 CA + 策略 `break_glass_allowed=true` 时，缓存证书首次签发与 6h 续期不再逐次人工审批。
       security:
@@ -917,7 +919,7 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/BreakGlassEntitlementNotFound'
         '429':
           $ref: '#/components/responses/TooManyRequests'
         '503':
@@ -969,9 +971,9 @@ paths:
         '403':
           $ref: '#/components/responses/Forbidden'
         '404':
-          $ref: '#/components/responses/NotFound'
+          $ref: '#/components/responses/BreakGlassEntitlementNotFound'
         '409':
-          $ref: '#/components/responses/Conflict'
+          $ref: '#/components/responses/BreakGlassConflict'
         '422':
           $ref: '#/components/responses/UnprocessableEntity'
         '429':
@@ -1031,12 +1033,9 @@ components:
       name: entitlement_id
       in: path
       required: true
-      description: CA 生成的 BreakGlass entitlement ID。
+      description: Server-generated BreakGlass entitlement ID (1–128 chars, pattern `^[A-Za-z0-9._:-]+$`).
       schema:
-        type: string
-        minLength: 1
-        maxLength: 128
-        pattern: '^[A-Za-z0-9._:-]+$'
+        $ref: '../schemas/common.schema.json#/$defs/EntitlementId'
     IdempotencyKey:
       name: Idempotency-Key
       in: header
@@ -1074,7 +1073,7 @@ components:
         format: uri-reference
   responses:
     BadRequest:
-      description: 请求格式错误（JSON 解析、类型、必填字段等）。
+      description: 请求格式错误（JSON 解析、类型、必填字段等）或 BreakGlass entitlement 字段/窗口/Target/TTL 校验失败（VALIDATION_FAILED）。
       content:
         application/problem+json:
           schema:
@@ -1120,7 +1119,19 @@ components:
           schema:
             $ref: '../schemas/problem.schema.json'
     UnprocessableEntity:
-      description: 语义校验失败（TTL 超策略、Principal 含 UUID、公钥非法、审计字段组合非法等）。
+      description: 语义校验失败（TTL 超策略、Principal 含 UUID、公钥非法、审计字段组合非法、BreakGlass entitlement 无效/过期/已撤销或 Target 不允许等）。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    BreakGlassEntitlementNotFound:
+      description: BreakGlass entitlement 不存在，或设备令牌注册的 Subject 不匹配（BREAK_GLASS_ENTITLEMENT_NOT_FOUND；不泄漏存在性）。
+      content:
+        application/problem+json:
+          schema:
+            $ref: '../schemas/problem.schema.json'
+    BreakGlassConflict:
+      description: 冲突：幂等键携带不同请求体（IDEMPOTENCY_CONFLICT）或 entitlement 已撤销后以新 Idempotency-Key 再次撤销（BREAK_GLASS_ENTITLEMENT_ALREADY_REVOKED）。
       content:
         application/problem+json:
           schema:

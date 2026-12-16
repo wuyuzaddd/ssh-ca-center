@@ -115,7 +115,7 @@ _Avoid_: Self-signed cert、Offline cert
 _Avoid_: Emergency CA、Permanent approval、Offline grant
 
 **BreakGlass Activation**:
-离线使用缓存证书时由设备执行并留痕的应急启用行为：本地再认证、说明理由、显式确认，并记录成功或失败；它不签发新证书。
+操作者离线使用缓存证书启用应急访问的过程或尝试：要求本地再认证、说明理由、显式确认，并记录成功或失败结果（失败尝试也记录实际布尔值/原因）；它不签发新证书。
 _Avoid_: Offline issuance、Self-signed cert
 
 **Emergency CA**:

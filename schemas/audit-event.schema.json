@@ -122,11 +122,8 @@
       "pattern": "^[0-9]{1,40}$"
     },
     "Break_Glass_Entitlement_ID": {
-      "type": "string",
       "description": "BreakGlass entitlement authorizing the cached certificate. Required for BREAK_GLASS_ACTIVATION; forbidden for other EventType values.",
-      "minLength": 1,
-      "maxLength": 128,
-      "pattern": "^[A-Za-z0-9._:-]+$"
+      "$ref": "./common.schema.json#/$defs/EntitlementId"
     },
     "Cached_Certificate_Serial": {
       "type": "string",
@@ -458,13 +455,6 @@
         }
       },
       "then": { "required": ["Reauth_Method"] }
-    },
-    {
-      "if": { "required": ["Failure_Reason"] },
-      "then": {
-        "required": ["Activation_Result"],
-        "properties": { "Activation_Result": { "const": "FAILED" } }
-      }
     }
   ]
 }

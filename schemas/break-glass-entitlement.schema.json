@@ -18,20 +18,8 @@
       "description": "The Subject authorized to use the cached BreakGlass certificate. Device UUIDs are not accepted here.",
       "$ref": "./common.schema.json#/$defs/Uuid"
     },
-    "target_uuids": {
-      "description": "Targets covered by this entitlement. Must contain 1-5 unique device UUIDs.",
-      "type": "array",
-      "items": { "$ref": "./common.schema.json#/$defs/Uuid" },
-      "minItems": 1,
-      "maxItems": 5,
-      "uniqueItems": true
-    },
-    "ttl_seconds": {
-      "description": "Maximum TTL for a single cached certificate issued or renewed under this entitlement. The CA also clamps to policy break_glass_ttl_cap_seconds and the entitlement's remaining window.",
-      "type": "integer",
-      "minimum": 300,
-      "maximum": 604800
-    },
+    "target_uuids": { "$ref": "#/$defs/BreakGlassTargetUUIDs" },
+    "ttl_seconds": { "$ref": "#/$defs/BreakGlassTTLSeconds" },
     "not_before": {
       "description": "Start of the entitlement window (inclusive).",
       "$ref": "./common.schema.json#/$defs/Timestamp"
@@ -40,22 +28,45 @@
       "description": "End of the entitlement window (exclusive). Must be after not_before and no more than 15 days (1296000 seconds) later.",
       "$ref": "./common.schema.json#/$defs/Timestamp"
     },
-    "approved_by": {
+    "approved_by": { "$ref": "#/$defs/BreakGlassApprovedBy" },
+    "reason": { "$ref": "#/$defs/BreakGlassReason" }
+  },
+  "$defs": {
+    "BreakGlassTargetUUIDs": {
+      "description": "Targets covered by this entitlement. Must contain 1-5 unique device UUIDs.",
+      "type": "array",
+      "items": { "$ref": "./common.schema.json#/$defs/Uuid" },
+      "minItems": 1,
+      "maxItems": 5,
+      "uniqueItems": true
+    },
+    "BreakGlassTTLSeconds": {
+      "description": "Maximum TTL for a single cached certificate issued or renewed under this entitlement. The CA also clamps to policy break_glass_ttl_cap_seconds and the entitlement's remaining window.",
+      "type": "integer",
+      "minimum": 300,
+      "maximum": 604800
+    },
+    "BreakGlassApprovedBy": {
       "description": "Human administrator who approved the entitlement.",
       "type": "string",
       "minLength": 1,
       "maxLength": 256,
       "pattern": "^[^\\x00\\r\\n]+$"
     },
-    "reason": {
-      "description": "Reason for granting the emergency entitlement.",
+    "BreakGlassReason": {
+      "description": "Reason for granting or revoking the emergency entitlement.",
       "type": "string",
       "minLength": 1,
       "maxLength": 1024,
       "pattern": "^[^\\x00\\r\\n]+$"
-    }
-  },
-  "$defs": {
+    },
+    "BreakGlassRevocationReason": {
+      "description": "Reason recorded when the entitlement was revoked.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 1024,
+      "pattern": "^[^\\x00\\r\\n]+$"
+    },
     "BreakGlassEntitlement": {
       "type": "object",
       "title": "BreakGlassEntitlement",
@@ -77,39 +88,16 @@
       ],
       "properties": {
         "entitlement_id": {
-          "description": "Server-generated entitlement identifier (UUID string).",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "description": "Server-generated opaque entitlement identifier (typically a UUID string).",
+          "$ref": "./common.schema.json#/$defs/EntitlementId"
         },
         "subject_uuid": { "$ref": "./common.schema.json#/$defs/Uuid" },
-        "target_uuids": {
-          "type": "array",
-          "items": { "$ref": "./common.schema.json#/$defs/Uuid" },
-          "minItems": 1,
-          "maxItems": 5,
-          "uniqueItems": true
-        },
-        "ttl_seconds": {
-          "type": "integer",
-          "minimum": 300,
-          "maximum": 604800
-        },
+        "target_uuids": { "$ref": "#/$defs/BreakGlassTargetUUIDs" },
+        "ttl_seconds": { "$ref": "#/$defs/BreakGlassTTLSeconds" },
         "not_before": { "$ref": "./common.schema.json#/$defs/Timestamp" },
         "not_after": { "$ref": "./common.schema.json#/$defs/Timestamp" },
-        "approved_by": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 256,
-          "pattern": "^[^\\x00\\r\\n]+$"
-        },
-        "reason": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1024,
-          "pattern": "^[^\\x00\\r\\n]+$"
-        },
+        "approved_by": { "$ref": "#/$defs/BreakGlassApprovedBy" },
+        "reason": { "$ref": "#/$defs/BreakGlassReason" },
         "status": {
           "type": "string",
           "enum": ["SCHEDULED", "ACTIVE", "EXPIRED", "REVOKED"]
@@ -125,12 +113,7 @@
         "revocation_reason": {
           "description": "Reason recorded when the entitlement was revoked; required and nullable. Non-null only when status=REVOKED.",
           "anyOf": [
-            {
-              "type": "string",
-              "minLength": 1,
-              "maxLength": 1024,
-              "pattern": "^[^\\x00\\r\\n]+$"
-            },
+            { "$ref": "#/$defs/BreakGlassRevocationReason" },
             { "type": "null" }
           ]
         }
@@ -145,12 +128,7 @@
             "required": ["revoked_at", "revocation_reason"],
             "properties": {
               "revoked_at": { "$ref": "./common.schema.json#/$defs/Timestamp" },
-              "revocation_reason": {
-                "type": "string",
-                "minLength": 1,
-                "maxLength": 1024,
-                "pattern": "^[^\\x00\\r\\n]+$"
-              }
+              "revocation_reason": { "type": "string" }
             }
           },
           "else": {
@@ -169,13 +147,7 @@
       "additionalProperties": false,
       "required": ["reason"],
       "properties": {
-        "reason": {
-          "description": "Reason for revoking the entitlement. Recorded as the entitlement's revocation_reason.",
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 1024,
-          "pattern": "^[^\\x00\\r\\n]+$"
-        }
+        "reason": { "$ref": "#/$defs/BreakGlassReason" }
       }
     },
     "BreakGlassEntitlementRevocationResponse": {

@@ -175,11 +175,8 @@
           "enum": ["STANDARD", "BREAK_GLASS_CACHE"]
         },
         "break_glass_entitlement_id": {
-          "type": "string",
           "description": "BreakGlass entitlement that authorized this cache certificate. Required when certificate_purpose=BREAK_GLASS_CACHE; forbidden for STANDARD or when certificate_purpose is absent.",
-          "minLength": 1,
-          "maxLength": 128,
-          "pattern": "^[A-Za-z0-9._:-]+$"
+          "$ref": "./common.schema.json#/$defs/EntitlementId"
         },
         "issued_at": { "$ref": "./common.schema.json#/$defs/Timestamp" },
         "extensions": {
