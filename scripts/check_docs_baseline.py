@@ -2,22 +2,107 @@
 """Validate the docs-only contract-v1.5.1 release baseline and normative docs.
 
 This gate complements validate_contract.py / check_links.py. It checks:
-  1. docs/CONTRACT-VERSION.md declares the docs-only tag contract-v1.5.1,
-     wire baseline contract-v1.5.0, product baseline v1.0.0 and OpenAPI 1.5.0;
-  2. the cross-component normative docs exist and cover the required audit
-     chain/export, security, performance and release/deployment rules;
-  3. the top-level README and docs index link the normative documents;
+  1. docs/CONTRACT-VERSION.md §1 declares the canonical version table
+     (docs-only tag contract-v1.5.1, wire baseline contract-v1.5.0, product
+     baseline v1.0.0, OpenAPI 1.5.0) and indexes point to that canonical table;
+  2. wire files (api/openapi.yaml, every file under schemas/ including
+     examples/, and models/go/contracts.go) are byte-identical to the
+     contract-v1.5.0 baseline via an embedded SHA-256 manifest (no git tags or
+     history needed, so it is robust in shallow CI checkouts);
+  3. the cross-component normative docs contain the required structured
+     sections, tables and identifiers for audit chain/export, security,
+     performance and release/deployment;
   4. the deprecated "S12 as v1.1" ambiguity is not reintroduced, and v1.1 is
      explicitly a product milestone rather than a contract version.
 """
 
 from __future__ import annotations
 
+import hashlib
 import re
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+WIRE_BASELINE_TAG = "contract-v1.5.0"
+
+# SHA-256 of every wire file at contract-v1.5.0. Generated from
+# `git ls-tree -r --name-only contract-v1.5.0` for api/openapi.yaml,
+# models/go/contracts.go and all files under schemas/.
+WIRE_BASELINE_SHA256 = {
+    "api/openapi.yaml": "efc5ce6853390560cf72c0d6c5603f864475c1906a76491d2693036bd85c00e3",
+    "models/go/contracts.go": "26f6bd31ef102ff784d3d68d41423ddfacda346ba53ad30936d718f94bf71600",
+    "schemas/approval-decision.schema.json": "853f830b31ea6c146b01d2cd4cf5e5d46b3feefdbdc4e6da058bd99b027c4a01",
+    "schemas/audit-batch.schema.json": "06c16c4a15a2aa2c23d481e63130bf1d1d74e1f87d8e8fb93c3a476e2f9bfa38",
+    "schemas/audit-context.schema.json": "bc5b182ce2f4180ed22af9de0e6c5652ad2be2deae047f65e83157481dd5a615",
+    "schemas/audit-event.schema.json": "e0ee00d96fc1cc8eff1eb345aa2fd04157e52e634cd77f4a24c840ffaba46eef",
+    "schemas/break-glass-entitlement.schema.json": "248f33f8edfa03da073820b027b35075068f3995749e3c06b4fac10af14a8429",
+    "schemas/ca-public-key.schema.json": "d15cd4fb952ed700e7c146f3f719cb8bd291bbfa3a29c9c3ef7a930633711181",
+    "schemas/certificate-request.schema.json": "40814f5fc463029edd0dd40bc52706389f019e9d379d69998445478b3296cbc2",
+    "schemas/certificate-status.schema.json": "a59887dd948ccb6838029f8ed34adade13ab5bdcc9666a85791ca30daaea46d3",
+    "schemas/common.schema.json": "0555e7e33cd6d817af581f5d74f32d02985ad8796b0562abde14089a5d0fe917",
+    "schemas/device-enrollment.schema.json": "2e149da4e456e3993fa75ca06e6c637a3f7c62a4c93f8fd3bb5667af1e53c6c9",
+    "schemas/device-lifecycle-event.schema.json": "862b509fdc5492d6920c5443f44e30f892c8be21ac4575707ffac5b0566045be",
+    "schemas/device-status.schema.json": "38480db55b3e10a384aeba4b7424e6a51eab967ce13106bbf97069849364d1a5",
+    "schemas/examples/approval-decision.json": "731320268fecaf5664c94c6232fa70f5bcdba243615a14921aef01422952f1b0",
+    "schemas/examples/audit-batch.break-glass.json": "0f82c461d1a0cbda0ac05c368d4e9fd3183c04325cd7d4cbf3c371861a6730f9",
+    "schemas/examples/audit-batch.json": "7dd877a244581fedb0931389b162249c6df627b388ab0ac26f3130a9201c4a1a",
+    "schemas/examples/audit-event.break-glass-activation-failed.json": "c554005e71f82b58179a5c840c93a6ac5430b1858f59f949f6dce129b57dfe1d",
+    "schemas/examples/audit-event.break-glass-activation-succeeded.json": "18d6e36d9eec7b9f40825d0bd87d29b77e77b4fbf06cf92eee31503bb296daf5",
+    "schemas/examples/audit-event.issued.json": "0447dd458216997d6f329e07422845713a3d7f147246058d7f961f8aaea17868",
+    "schemas/examples/audit-event.local-grant.json": "1814ebf8a03d48cf50e9e346bb180e9655137523acbc0e4ef34499dbe7e57e1b",
+    "schemas/examples/audit-event.routing-denied.json": "b2df37ed026b1475f89706ac8d17ec648090046993214bf613f57f86495e9aeb",
+    "schemas/examples/break-glass-entitlement.create.json": "c08d5c4ae58b8dd4e55c5354031819bd6f4a6ab5e697bbf8d13600dc4ed5fed1",
+    "schemas/examples/break-glass-entitlement.json": "f6b6887da6b0f88b694e6db8c0c74e96752d4609c2370325ce6f2c73b88ed6c0",
+    "schemas/examples/break-glass-entitlement.revocation-response.json": "22d206783442323aa5b9dbfbea53d8b517144aa67260d51b38ce0b6f23031a4c",
+    "schemas/examples/break-glass-entitlement.revoke.json": "3456b1cc2b1a04a6ae5a2b0b8fc3a37548545bb2fd9bc24fef1a70b14162bdd2",
+    "schemas/examples/ca-public-key-bundle.json": "15d6c7193bd060e99adeb8734a662c090484d967da772beb993ce017b0985422",
+    "schemas/examples/certificate-request.break-glass-cache.json": "ab70f69aa95381f4aa6b0f8af800e49d2a15104a155a54c0752a9018c3088d49",
+    "schemas/examples/certificate-request.direct.json": "ff65f4cc640f9333ece4d1db983de8ff2b7cd1e3b4690ea4b345ff5a1552ae85",
+    "schemas/examples/certificate-request.local-grant.json": "e7c278731387b1dfbe33d97af2bbaf8b215d7535c7ab2b46c3c0b09205592036",
+    "schemas/examples/certificate-request.transport-hop.json": "35c5109ac9fa59c9e779edecd4e4202c9668d514ff2701b80db9bdb11ab3d115",
+    "schemas/examples/certificate-status.break-glass.json": "d3cd97401169a69b81888228a77f410836d0a0c000691a6a4e9cffb5c67529bf",
+    "schemas/examples/certificate-status.issued.json": "0d686f510581ef0da7f2262a68b0beaad4c9febc144d4cc9e840628ca86ef286",
+    "schemas/examples/certificate-status.pending.json": "4e952d7431003e9bbdecdf3f415716b82bb69f37ec9f7a0bd875a1a4be4992ee",
+    "schemas/examples/device-enrollment.json": "58b4341f85a56c035a99342da0d87010fddda952a551c98667a08ac5a63c5c34",
+    "schemas/examples/device-lifecycle-event.json": "1848bf831a11d6251e1686e1859b36e357bd8d9e5b36348a0f5f7cf5cc21f2f5",
+    "schemas/examples/device-lifecycle-event.list.json": "922337ecbe089bfec2d06a8a65344e4210a1af23cc6d88c8935503cf2f6c09e3",
+    "schemas/examples/device-status.json": "cc9d458501b22f41131bd3a732e151a3bbcac1a60f05caddb38487d0a22ae807",
+    "schemas/examples/invalid/audit-batch.break-glass-recorded-after-sent.json": "0811b31e719b286b0a739e2fcb14dd80c8e778a9e0f11655481b9ac4cef9c9cf",
+    "schemas/examples/invalid/audit-event.auto-sign-without-grant.json": "4319382854bf6337c0bd25c2839a229c47839c20f0ceaaffc8af6a8b56e7a84d",
+    "schemas/examples/invalid/audit-event.break-glass-certificate-serial.json": "36527168ee7a19f41f50ac5a5989ecb6247583c3693c2b99d0202f183b08941f",
+    "schemas/examples/invalid/audit-event.break-glass-event-time-after-recorded.json": "c33853e8dcf5c4abd3d9f96ea4d98370e4759f7b40a2abbc466c2828684dd438",
+    "schemas/examples/invalid/audit-event.break-glass-failed-reauth-without-method.json": "f67e959863a9e87f4b9d0a5f146f4b9c0684b2b5e7637c36a434da7751ed2f4d",
+    "schemas/examples/invalid/audit-event.break-glass-failed-without-failure-reason.json": "3589494188c781466eb6f8b93e4eff81ed2bd480ba91b16c460e85e1b915dd63",
+    "schemas/examples/invalid/audit-event.break-glass-field-outside-activation.json": "bc2a88d8af049d67438ccec3bdd09194164925ec4f98a85f7d75af63cdcd0728",
+    "schemas/examples/invalid/audit-event.break-glass-local-grant-reauth.json": "7027d46dca38193c6bac747a5828eb0c0a307916787e6b17b11738435adbbb6d",
+    "schemas/examples/invalid/audit-event.break-glass-non-strict-timestamp.json": "fe6fb6ba979fa1ae5cb9d7905e648196315f1486ae9ccd797c43867701ee6fff",
+    "schemas/examples/invalid/audit-event.break-glass-origin-outside-activation.json": "4361cc8f88ac2a4da009754ade1aac991305a8d4a1af1555352d3a724e2725a3",
+    "schemas/examples/invalid/audit-event.break-glass-succeeded-not-reauthenticated.json": "bd3b5073af9d6a54a2577c87580d4fd0f2640d3cb7e76faa264e15cb23605f68",
+    "schemas/examples/invalid/audit-event.break-glass-succeeded-with-failure-reason.json": "6ed8f7d0e509295e67e27f4903bb4b967fd57c7f5103c639b289c7a026a8613f",
+    "schemas/examples/invalid/audit-event.rejected-grant-approved.json": "fb235430e8ab216c6e662b053b852b8dfc4c113e314b949ae3e3385bdb477ec0",
+    "schemas/examples/invalid/audit-event.rejected-grant-missing-grant-id.json": "32a581b8573ee9ff202c23b2e61706d72107f3b396b3590182f506ae148650fa",
+    "schemas/examples/invalid/audit-event.routing-denied-approved-at.json": "8368451bf57e003ee9da3eeb349e8a663c58ca601596d5d95261d181b08957e0",
+    "schemas/examples/invalid/audit-event.routing-denied-missing-attempt.json": "4cd0e0cf5be3bf67702b4875f1149dc4391aae0dce76833a183c201f8b8e777b",
+    "schemas/examples/invalid/break-glass-entitlement.revoked-missing-reason.json": "695d201bef6f61e9bc7fd3ac604be22444bcd0ef427f1516a58de7debd03a5fd",
+    "schemas/examples/invalid/break-glass-entitlement.revoked-missing-revocation-reason.json": "2ec891ce166cdb782f05c2fbe048fdaeb1c08d6a7c550869acf241d4f4251477",
+    "schemas/examples/invalid/break-glass-entitlement.too-many-targets.json": "2146c08160d7e670ab8f84ca1c1756a969d47fe66b1bab0512bbc573665e465c",
+    "schemas/examples/invalid/break-glass-entitlement.window-inverted.json": "b2d1dabbbd29d6c574178b731fd191d29823fa82c59211d5cd8d067ff1aa4fb8",
+    "schemas/examples/invalid/break-glass-entitlement.window-non-strict-timestamp.json": "d1e520f540f39e6ce1dba986dc9dcba689cfcf6659921fe079b2c7b57aa39414",
+    "schemas/examples/invalid/break-glass-entitlement.window-too-long.json": "a201c7b5e9c169f7b98bcb200a9ef0b6a6b9ca1f40b76f9f99dc163170170eb7",
+    "schemas/examples/invalid/certificate-request.local-grant-wrong-target.json": "32d6fe707f54bd2987c0ccadc44be140502f13103c7c65fc24488f41fd0e2b22",
+    "schemas/examples/invalid/certificate-request.uuid-principal.json": "be8198a15c9503cb4d076418ca63a24e5eacf47870a2b432c55a6c3a47d07f12",
+    "schemas/examples/invalid/certificate-status.break-glass-missing-entitlement-id.json": "9eb6355957a63edb99c58e3c8ba5c5b3c3ec9b080f53f5a763dac626bd56bae8",
+    "schemas/examples/invalid/certificate-status.standard-with-entitlement-id.json": "565761212201913fdb8b2769c11f7442a1bb1684fdbbb1fe334ed3ac4aa61646",
+    "schemas/examples/invalid/local-grant.expired.json": "d778cc47e46e5e2059c52d357c6fbf8f36c07cddd5004d122a6bdc93945620b8",
+    "schemas/examples/invalid/local-grant.missing-target.json": "563129696c609e32367fb03973f0289ec84b15e94144c315e96f00b34dd6e79e",
+    "schemas/examples/local-grant.json": "66eaa0352a08d525aab03b32f9a6303db4c04c30d00007362e1d549e7ab683e7",
+    "schemas/examples/pending-approval.list.json": "77f62a46f44884c4036d70af8c88a2dbd1ef8b90d753d81b1fabdccf2d36d1f8",
+    "schemas/local-grant.schema.json": "86b66b1adeca7661c2cf505d23dcd240dbf0a288f7c2ccb35936ce6cf66fbe6c",
+    "schemas/pending-approval.schema.json": "10cc7ae467e6907eaeb1fc88530da22c1552206f95926927da649cc26ccd641a",
+    "schemas/problem.schema.json": "7ba66530431bd32bbd5686df7e9d9dc62802bb1f65edcd22c5071b803b142781",
+}
 
 REQUIRED_DOCS = [
     "README.md",
@@ -29,82 +114,15 @@ REQUIRED_DOCS = [
     "docs/release-and-deployment.md",
 ]
 
-# Tokens that must appear in each normative document. Keep these focused on
-# normative requirements, not exact prose, so wording can evolve without
-# weakening the gate.
-CONTENT_CHECKS = {
-    "docs/audit-chain-and-export.md": [
-        "Prev_Record_Hash",
-        "Record_Hash",
-        "RFC 8785",
-        "SHA-256",
-        "genesis",
-        "purge",
-        "projection_version",
-        "rejected_event_ids",
-        "batch_header",
-        "anchor_header",
-        "manifest.jsonl",
-        ".sha256",
-        "offline",
-        "ca-audit-verify",
-        "batch_hash",
-        "LEGACY_BATCH",
-        "服务端生成字段",
-    ],
-    "docs/security-baseline.md": [
-        "mTLS",
-        "POST /v1/devices/enroll",
-        "enrollmentToken",
-        "adminToken",
-        "deviceToken",
-        "approverToken",
-        "claims",
-        "exp",
-        "CSRF",
-        "fail-closed",
-        "私钥",
-        "日志",
-        "healthz",
-        "readyz",
-        "metrics",
-    ],
-    "docs/performance-baseline.md": [
-        "200,000",
-        "1,000 req/s",
-        "5,000",
-        "500",
-        "If-None-Match",
-        "304",
-        "12",
-        "8 GiB",
-        "warmup",
-        "p95",
-        "p99",
-        "99.9%",
-        "零丢失",
-        "资源预算",
-        "清理",
-        "PR CI",
-        "CI 规模",
-        "全量 profile",
-    ],
-    "docs/release-and-deployment.md": [
-        "v1.0.0",
-        "contract-v1.5.0",
-        "contract-v1.5.1",
-        "v1.1",
-        "healthz",
-        "readyz",
-        "metrics",
-        "Windows",
-        "macOS",
-        "真实目标机 sshd",
-        "BreakGlass 离线激活",
-        "升级",
-        "回滚",
-    ],
-}
+BASELINE_LINK_DOCS = [
+    "README.md",
+    "docs/README.md",
+    "docs/audit-chain-and-export.md",
+    "docs/security-baseline.md",
+    "docs/performance-baseline.md",
+    "docs/release-and-deployment.md",
+    "specs/000-project-overall.md",
+]
 
 INDEX_LINKS = {
     "README.md": [
@@ -122,85 +140,638 @@ INDEX_LINKS = {
     ],
 }
 
+HEADING_RE = re.compile(r"^(#{1,6})\s+(.*)$")
+TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
+SEP_CELL_RE = re.compile(r"^:?-{3,}:?$")
+
 
 def fail(failures: list[str], message: str) -> None:
     failures.append(message)
 
 
-def main() -> int:
+def read_text(root: Path, rel: str, failures: list[str]) -> str | None:
+    path = root / rel
+    if not path.is_file():
+        fail(failures, f"missing required document: {rel}")
+        return None
+    text = path.read_text(encoding="utf-8")
+    if not text.strip():
+        fail(failures, f"required document is empty: {rel}")
+        return ""
+    return text
+
+
+def sha256_file(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def check_wire_baseline(root: Path) -> list[str]:
+    """Verify wire files are byte-identical to the contract-v1.5.0 manifest."""
     failures: list[str] = []
+    actual: dict[str, str] = {}
+    fixed = ("api/openapi.yaml", "models/go/contracts.go")
+    for rel in fixed:
+        path = root / rel
+        if path.is_symlink():
+            fail(failures, f"wire baseline {WIRE_BASELINE_TAG}: {rel} must not be a symlink")
+        elif path.is_file():
+            actual[rel] = sha256_file(path)
+    schemas = root / "schemas"
+    if schemas.is_symlink():
+        fail(failures, f"wire baseline {WIRE_BASELINE_TAG}: schemas must not be a symlink")
+    elif schemas.is_dir():
+        for path in sorted(schemas.rglob("*")):
+            rel = path.relative_to(root).as_posix()
+            if path.is_symlink():
+                fail(failures, f"wire baseline {WIRE_BASELINE_TAG}: {rel} must not be a symlink")
+            elif path.is_file():
+                actual[rel] = sha256_file(path)
+
+    for rel in sorted(set(WIRE_BASELINE_SHA256) - set(actual)):
+        fail(failures, f"wire baseline {WIRE_BASELINE_TAG}: missing file {rel}")
+    for rel in sorted(set(actual) - set(WIRE_BASELINE_SHA256)):
+        fail(failures, f"wire baseline {WIRE_BASELINE_TAG}: unexpected extra file {rel}")
+    for rel in sorted(set(WIRE_BASELINE_SHA256) & set(actual)):
+        expected = WIRE_BASELINE_SHA256[rel]
+        if actual[rel] != expected:
+            fail(
+                failures,
+                f"wire baseline {WIRE_BASELINE_TAG}: {rel} changed "
+                f"(sha256 {actual[rel]} != {expected}); docs-only releases must not alter wire files",
+            )
+    return failures
+
+
+def iter_sections(text: str):
+    lines = text.splitlines()
+    indexes: list[tuple[int, int, str]] = []
+    for i, line in enumerate(lines):
+        match = HEADING_RE.match(line)
+        if match:
+            indexes.append((i, len(match.group(1)), match.group(2).strip()))
+    for pos, (line_no, level, heading) in enumerate(indexes):
+        end = len(lines)
+        for next_no, next_level, _ in indexes[pos + 1 :]:
+            if next_level <= level:
+                end = next_no
+                break
+        yield level, heading, "\n".join(lines[line_no + 1 : end])
+
+
+def has_heading(text: str, pattern: str) -> bool:
+    return any(re.search(pattern, heading) for _, heading, _ in iter_sections(text))
+
+
+def section_body(text: str, heading_pattern: str) -> str | None:
+    for _, heading, body in iter_sections(text):
+        if re.search(heading_pattern, heading):
+            return body
+    return None
+
+
+def parse_tables(text: str) -> list[list[list[str]]]:
+    tables: list[list[list[str]]] = []
+    current: list[list[str]] | None = None
+    for line in text.splitlines():
+        if not TABLE_ROW_RE.match(line):
+            current = None
+            continue
+        stripped = line.strip()
+        cells = [cell.strip() for cell in stripped[1:-1].split("|")]
+        normalized = [cell.replace(" ", "") for cell in cells]
+        if any(normalized) and all(SEP_CELL_RE.match(cell) for cell in normalized if cell):
+            continue
+        if current is None:
+            current = []
+            tables.append(current)
+        current.append(cells)
+    return tables
+
+
+def find_table(text: str, required_headers: tuple[str, ...]) -> list[list[str]] | None:
+    for table in parse_tables(text):
+        if not table:
+            continue
+        header = " ".join(table[0]).lower()
+        if all(term.lower() in header for term in required_headers):
+            return table
+    return None
+
+
+def find_row(table: list[list[str]], first_cell_pattern: str) -> list[str] | None:
+    for row in table[1:]:
+        if row and re.search(first_cell_pattern, plain(row[0])):
+            return row
+    return None
+
+
+def plain(cell: str) -> str:
+    return re.sub(r"[`*]", "", cell).strip()
+
+
+def require_regex(
+    failures: list[str],
+    rel: str,
+    text: str | None,
+    pattern: str,
+    label: str,
+    flags: int = 0,
+) -> None:
+    if text is not None and not re.search(pattern, text, flags):
+        fail(failures, f"{rel}: missing structured content: {label}")
+
+
+def require_identifier(failures: list[str], rel: str, text: str | None, ident: str) -> None:
+    if text is None:
+        return
+    pattern = rf"(?<![A-Za-z0-9_]){re.escape(ident)}(?![A-Za-z0-9_])"
+    if not re.search(pattern, text):
+        fail(failures, f"{rel}: missing required normative identifier {ident!r}")
+
+
+def require_link(failures: list[str], rel: str, text: str | None, target: str) -> None:
+    if text is None:
+        return
+    pattern = rf"\]\([^)]*{re.escape(target)}[^)]*\)"
+    if not re.search(pattern, text):
+        fail(failures, f"{rel}: missing Markdown link to {target!r}")
+
+
+def check_canonical_baseline(contract_text: str, failures: list[str]) -> None:
+    rel = "docs/CONTRACT-VERSION.md"
+    table = find_table(contract_text, ("项目", "值"))
+    if table is None:
+        fail(failures, f"{rel}: missing canonical version table (项目/值)")
+        return
+    expected_rows = [
+        (r"契约 tag.*文档发布", r"contract-v1\.5\.1", "contract-v1.5.1"),
+        (r"契约 tag.*文档发布", r"docs-only", "docs-only tag marker"),
+        (r"wire\s*契约基线", r"contract-v1\.5\.0", "wire baseline contract-v1.5.0"),
+        (r"产品发布基线", r"v1\.0\.0", "product baseline v1.0.0"),
+        (r"OpenAPI.*info\.version", r"1\.5\.0", "OpenAPI info.version 1.5.0"),
+    ]
+    for first_cell, value_pattern, label in expected_rows:
+        row = find_row(table, first_cell)
+        if row is None:
+            fail(failures, f"{rel}: canonical version table missing row {label}")
+        elif not re.search(value_pattern, " ".join(row[1:])):
+            fail(failures, f"{rel}: canonical version table row for {label} has unexpected value")
+
+    require_regex(
+        failures,
+        rel,
+        contract_text,
+        r"唯一.*(?:规范)?事实源",
+        "canonical baseline table ownership note",
+    )
+    require_regex(
+        failures,
+        rel,
+        contract_text,
+        r"v1\.1[^\n]*产品里程碑",
+        "v1.1 product milestone clarification",
+    )
+    require_regex(
+        failures,
+        rel,
+        contract_text,
+        r"v1\.1[^\n]*(?:不是|非)\s*契约版本号",
+        "v1.1 is not a contract version",
+    )
+
+    v151_body = section_body(contract_text, r"^v1\.5\.1（docs-only）$")
+    if v151_body is None:
+        fail(failures, f"{rel}: missing ### v1.5.1（docs-only） change summary")
+    else:
+        for ident in (
+            "api/openapi.yaml",
+            "schemas/*.schema.json",
+            "models/go/contracts.go",
+            "schemas/examples/",
+        ):
+            require_identifier(failures, rel, v151_body, ident)
+        if re.search(r"(?<![A-Za-z0-9_])GLOSSARY(?![A-Za-z0-9_])", v151_body):
+            fail(failures, f"{rel}: v1.5.1 change summary must not claim a GLOSSARY update")
+
+    for line in contract_text.splitlines():
+        if "S12 可作为 v1.1" in line and "废弃" not in line:
+            fail(failures, f"{rel}: stale S12/v1.1 ambiguity without deprecation note")
+
+
+def check_audit_doc(text: str, failures: list[str]) -> None:
+    rel = "docs/audit-chain-and-export.md"
+    for pattern, label in [
+        (r"Record_Hash.*预像", "Record_Hash preimage section"),
+        (r"投影版本", "projection version section"),
+        (r"WORM\s*导出|导出目录与文件格式", "WORM export format section"),
+        (r"批次成员完整性", "batch member integrity section"),
+        (r"离线验证器", "offline verifier section"),
+    ]:
+        if not has_heading(text, pattern):
+            fail(failures, f"{rel}: missing section heading: {label}")
+
+    for ident in (
+        "Prev_Record_Hash",
+        "Record_Hash",
+        "RFC 8785",
+        "SHA-256",
+        "genesis",
+        "purge",
+        "projection_version",
+        "rejected_event_ids",
+        "batch_header",
+        "anchor_header",
+        "manifest.jsonl",
+        ".sha256",
+        "ca-audit-verify",
+        "batch_hash",
+        "LEGACY_BATCH",
+        "服务端生成字段",
+    ):
+        require_identifier(failures, rel, text, ident)
+
+    require_regex(
+        failures,
+        rel,
+        text,
+        r"record_hash\s*=\s*lowercase_hex\(SHA256\(canonical_bytes",
+        "Record_Hash preimage formula",
+    )
+    require_regex(failures, rel, text, r"0{64}", "all-zero genesis hash")
+
+    projection = find_table(text, ("projection_version", "allowlist"))
+    if projection is None:
+        fail(failures, f"{rel}: missing projection_version table")
+    else:
+        for version, baseline in (("1", "v1.3.0"), ("2", "v1.4.0"), ("3", "v1.5.0")):
+            row = find_row(projection, rf"^{version}$")
+            if row is None:
+                fail(failures, f"{rel}: projection_version table missing row {version}")
+            elif baseline not in " ".join(row[1:]):
+                fail(failures, f"{rel}: projection_version {version} row missing baseline {baseline}")
+
+
+def check_security_doc(text: str, failures: list[str]) -> None:
+    rel = "docs/security-baseline.md"
+    for pattern, label in [
+        (r"传输与认证边界", "transport/auth boundary section"),
+        (r"Token 模型", "token model section"),
+        (r"非浏览器客户端与 CSRF", "non-browser CSRF section"),
+        (r"私钥.*日志", "private key/log redaction section"),
+        (r"Fail-closed", "fail-closed section"),
+        (r"安全核对项", "security checklist section"),
+    ]:
+        if not has_heading(text, pattern):
+            fail(failures, f"{rel}: missing section heading: {label}")
+
+    require_regex(failures, rel, text, r"POST\s+/v1/devices/enroll", "enroll endpoint exception")
+    require_regex(failures, rel, text, r"enrollmentToken[^\n]*opaque", "enrollmentToken opaque format")
+    require_regex(failures, rel, text, r"enrollmentToken[\s\S]{0,240}不是\s*JWT", "enrollmentToken is not a JWT")
+
+    token_section = section_body(text, r"Token 模型")
+    if token_section is None:
+        token_section = text
+    if re.search(r"所有\s*bearer\s*token[^\n]*JWT", token_section):
+        fail(failures, f"{rel}: JWT wording must explicitly exclude enrollmentToken")
+
+    token_table = find_table(text, ("Token", "claims"))
+    if token_table is None:
+        fail(failures, f"{rel}: missing token claims table")
+    else:
+        row_specs = [
+            ("adminToken", [r"mTLS", r"exp", r"sub", r"role", r"aud"], "adminToken"),
+            ("deviceToken", [r"mTLS", r"exp", r"role\s*=\s*`?cli`?", r"sub"], "deviceToken"),
+            ("approverToken", [r"mTLS", r"exp", r"amr", r"auth_time"], "approverToken"),
+        ]
+        for name, patterns, label in row_specs:
+            row = find_row(token_table, rf"^{name}$")
+            if row is None:
+                fail(failures, f"{rel}: token table missing {label} row")
+                continue
+            row_text = " ".join(row)
+            for pattern in patterns:
+                if not re.search(pattern, row_text):
+                    fail(failures, f"{rel}: {label} row missing required semantic {pattern!r}")
+        device_row = find_row(token_table, r"^deviceToken$")
+        if device_row is not None and "部署必须选定" in " ".join(device_row):
+            fail(failures, f"{rel}: deviceToken role must be authoritative role=cli, not deployment-selected")
+
+    fail_closed = section_body(text, r"Fail-closed")
+    if fail_closed is not None:
+        for endpoint in ("/healthz", "/readyz", "/metrics"):
+            require_identifier(failures, rel, fail_closed, endpoint)
+
+    checklist = find_table(text, ("ID", "核对项"))
+    if checklist is None:
+        fail(failures, f"{rel}: missing security checklist table")
+    else:
+        ids = {plain(row[0]) for row in checklist[1:] if row}
+        missing = [f"SEC-{n:02d}" for n in range(1, 13) if f"SEC-{n:02d}" not in ids]
+        if missing:
+            fail(failures, f"{rel}: security checklist missing entries: {', '.join(missing)}")
+
+
+def check_performance_doc(text: str, failures: list[str]) -> None:
+    rel = "docs/performance-baseline.md"
+    for pattern, label in [
+        (r"数据规模", "data scale section"),
+        (r"参考部署环境", "reference environment section"),
+        (r"固定负载 profile", "fixed load profile section"),
+        (r"测量方法", "measurement method section"),
+        (r"通过 / 失败阈值", "pass/fail thresholds section"),
+        (r"复跑触发条件", "rerun trigger section"),
+    ]:
+        if not has_heading(text, pattern):
+            fail(failures, f"{rel}: missing section heading: {label}")
+
+    scale = section_body(text, r"数据规模")
+    if scale is not None:
+        for pattern, label in [
+            (r"200,000\s*个?已注册设备", "200,000 devices"),
+            (r"20,000\s*个?不同\s*Subject", "20,000 subjects"),
+            (r"10,000\s*个?\s*Target", "10,000 targets"),
+            (r"≤\s*500|batch\s*[≤<=]+\s*500", "audit batch <= 500"),
+        ]:
+            require_regex(failures, rel, scale, pattern, label)
+
+    env = section_body(text, r"参考部署环境")
+    if env is not None:
+        for pattern, label in [
+            (r"12\s*个逻辑核", "12 logical cores"),
+            (r"8\s*GiB\s*RAM", "8 GiB RAM"),
+            (r"无\s*swap", "no swap"),
+        ]:
+            require_regex(failures, rel, env, pattern, label)
+
+    storage = find_table(text, ("执行环境", "本地盘"))
+    if storage is None:
+        fail(failures, f"{rel}: missing storage budget table")
+    else:
+        ref_row = find_row(storage, r"发布参考环境")
+        if ref_row is None:
+            fail(failures, f"{rel}: storage budget table missing reference environment row")
+        else:
+            ref_text = " ".join(ref_row)
+            for pattern, label in [
+                (r"20\s*GiB", "reference >=20 GiB local disk"),
+                (r"≥|>=|至少", "reference minimum wording"),
+            ]:
+                if not re.search(pattern, ref_text):
+                    fail(failures, f"{rel}: reference storage row missing {label}")
+
+        local_row = find_row(storage, r"本地/CI|本地.*8\s*GiB|12C/8G")
+        if local_row is None:
+            fail(failures, f"{rel}: storage budget table missing local/CI 12C/8G row")
+        else:
+            local_text = " ".join(local_row)
+            for pattern, label in [
+                (r"8\s*GiB", "local ~8 GiB free disk"),
+                (r"4\s*GiB", "Postgres data+WAL <= 4 GiB"),
+                (r"1\s*GiB", "temp <= 1 GiB"),
+                (r"5\s*GiB", "local peak <= 5 GiB"),
+                (r"2\s*GiB", "local headroom >= 2 GiB"),
+            ]:
+                if not re.search(pattern, local_text):
+                    fail(failures, f"{rel}: local/CI storage row missing {label}")
+
+    cleanup = section_body(text, r"数据与清理预算")
+    if cleanup is None:
+        fail(failures, f"{rel}: missing data and cleanup budget section")
+    else:
+        for pattern, label in [
+            (r"1,500,000", "1.5M audit events per full round"),
+            (r"NAS", "NAS artifact storage"),
+            (r"清理", "cleanup budget"),
+            (r"≥\s*2\s*GiB", ">=2 GiB headroom after cleanup"),
+        ]:
+            require_regex(failures, rel, cleanup, pattern, label)
+
+    release = section_body(text, r"^2\.1\s+Release 全量 profile")
+    if release is None:
+        fail(failures, f"{rel}: missing release full profile subsection")
+    else:
+        for pattern, label in [
+            (r"1,000\s*req/s", "1,000 req/s"),
+            (r"300\s*秒", "300 s duration"),
+            (r"5,000\s*audit\s*events/s", "5,000 audit events/s"),
+            (r"500\s*events/batch", "500 events per batch"),
+            (r"60\s*秒\s*warmup", "60 s warmup"),
+            (r"3\s*轮", "3 rounds"),
+            (r"If-None-Match", "If-None-Match"),
+            (r"304", "304 behavior"),
+            (r"ETag", "ETag"),
+        ]:
+            require_regex(failures, rel, release, pattern, label)
+
+        mix = find_table(release, ("权重", "请求类型", "合法预期状态"))
+        if mix is None:
+            fail(failures, f"{rel}: missing mixed load profile table")
+        else:
+            rows = [row for row in mix[1:] if len(row) >= 4]
+            endpoints = " ".join(row[1] for row in rows)
+            for endpoint in (
+                "POST /v1/certificates",
+                "GET /v1/certificates/{request_id}",
+                "GET /v1/approvals/pending",
+                "POST /v1/approvals/{request_id}/decision",
+                "GET /v1/ca/public-keys",
+                "GET /v1/revocations/krl",
+                "POST /v1/audit/events",
+            ):
+                if endpoint not in endpoints:
+                    fail(failures, f"{rel}: mixed load table missing endpoint {endpoint}")
+            weights = []
+            for row in rows:
+                match = re.search(r"(\d+(?:\.\d+)?)\s*%", row[0])
+                if match:
+                    weights.append(float(match.group(1)))
+            if len(weights) != len(rows) or abs(sum(weights) - 100.0) > 1e-6:
+                fail(failures, f"{rel}: mixed load weights must sum to 100% (got {weights})")
+
+    ci = section_body(text, r"^2\.2\s+CI 规模 profile")
+    if ci is not None:
+        for pattern, label in [
+            (r"200,000\s*设备", "CI 200,000 devices"),
+            (r"250\s*req/s", "CI 250 req/s"),
+            (r"120\s*秒", "CI 120 s duration"),
+            (r"30\s*秒", "CI 30 s warmup"),
+            (r"1,250\s*events/s", "CI 1,250 audit events/s"),
+            (r"250\s*events", "CI 250 events per batch"),
+        ]:
+            require_regex(failures, rel, ci, pattern, label)
+
+    pr = section_body(text, r"^2\.3\s+PR CI 轻量 smoke")
+    if pr is not None:
+        for pattern, label in [
+            (r"1,000\s*设备", "PR 1,000 devices"),
+            (r"50\s*req/s", "PR 50 req/s"),
+            (r"15\s*秒", "PR 15 s duration"),
+            (r"5\s*秒", "PR 5 s warmup"),
+            (r"50\s*events", "PR 50 events per batch"),
+        ]:
+            require_regex(failures, rel, pr, pattern, label)
+
+    method = section_body(text, r"测量方法")
+    if method is not None:
+        for pattern, label in [
+            (r"p95", "p95 percentile"),
+            (r"p99", "p99 percentile"),
+            (r"nearest-rank", "nearest-rank percentile method"),
+            (r"accepted", "accepted receipt count"),
+            (r"duplicates", "duplicates check"),
+            (r"rejected", "rejected check"),
+            (r"If-None-Match", "If-None-Match measurement"),
+            (r"ETag", "ETag measurement"),
+        ]:
+            require_regex(failures, rel, method, pattern, label)
+
+    thresholds = find_table(text, ("类别", "指标", "通过阈值"))
+    if thresholds is None:
+        fail(failures, f"{rel}: missing pass/fail threshold table")
+    else:
+        specs = [
+            (r"^错误$", [r"5xx", r"0"], "unexpected 5xx = 0"),
+            (r"合法成功率", [r"99\.9%"], "success rate >= 99.9%"),
+            (r"交互延迟", [r"p95\s*≤\s*250\s*ms", r"p99\s*≤\s*500\s*ms"], "interactive p95/p99"),
+            (r"审计延迟", [r"p95\s*≤\s*500\s*ms", r"p99\s*≤\s*1,000\s*ms"], "audit p95/p99"),
+            (r"吞吐", [r"990\s*req/s", r"4,950\s*events/s"], "throughput floor"),
+            (r"审计完整性", [r"0\s*丢失", r"0\s*重复"], "audit zero loss/duplicate"),
+            (r"304 正确性", [r"304", r"200", r"100%"], "ETag/304 correctness"),
+            (r"资源预算", [r"RSS", r"OOM", r"1\.2"], "resource budget"),
+            (r"稳定性/清理", [r"3\s*轮", r"清理"], "stability/cleanup"),
+        ]
+        for row_pattern, value_patterns, label in specs:
+            row = find_row(thresholds, row_pattern)
+            if row is None:
+                fail(failures, f"{rel}: threshold table missing row {label}")
+                continue
+            row_text = " ".join(row)
+            for value_pattern in value_patterns:
+                if not re.search(value_pattern, row_text):
+                    fail(failures, f"{rel}: threshold row {label} missing {value_pattern!r}")
+
+
+def check_release_doc(text: str, failures: list[str]) -> None:
+    rel = "docs/release-and-deployment.md"
+    for pattern, label in [
+        (r"版本术语与发布基线", "version terminology section"),
+        (r"发布、升级/回滚与验收门禁", "release/upgrade/rollback section"),
+        (r"契约发布", "contract release subsection"),
+        (r"部署、升级与回滚", "deploy/upgrade/rollback subsection"),
+        (r"CI 与人工验收门禁", "CI/manual acceptance subsection"),
+    ]:
+        if not has_heading(text, pattern):
+            fail(failures, f"{rel}: missing section heading: {label}")
+
+    contract_release = section_body(text, r"契约发布")
+    if contract_release is not None:
+        require_regex(
+            failures,
+            rel,
+            contract_release,
+            r"合并后[\s\S]*annotated tag[\s\S]*contract-v1\.5\.1",
+            "post-merge annotated tag creation",
+        )
+        require_regex(
+            failures,
+            rel,
+            contract_release,
+            r"不得[^。\n]*(?:未合并|功能分支)",
+            "forbid tagging unmerged/feature branch",
+        )
+        require_regex(failures, rel, contract_release, r"SHA-256", "wire SHA-256 baseline check")
+
+    deploy = section_body(text, r"部署、升级与回滚")
+    if deploy is not None:
+        for pattern, label in [
+            (r"零起点部署", "zero-start deployment"),
+            (r"升级", "upgrade semantics"),
+            (r"回滚", "rollback semantics"),
+            (r"NAS", "NAS evidence boundary"),
+        ]:
+            require_regex(failures, rel, deploy, pattern, label)
+
+    gates = section_body(text, r"CI 与人工验收门禁")
+    if gates is not None:
+        for pattern, label in [
+            (r"Windows x64/arm64", "Windows CI gate"),
+            (r"macOS", "macOS deferred gate"),
+            (r"真实目标机 sshd", "real target sshd manual gate"),
+            (r"BreakGlass 离线激活", "BreakGlass offline activation gate"),
+            (r"人工验收", "manual acceptance gate"),
+        ]:
+            require_regex(failures, rel, gates, pattern, label)
+
+
+def check_emergency_ca_wording(root: Path, failures: list[str]) -> None:
+    qualifier = re.compile(r"非契约版本号|不是契约版本号|not a contract version", re.IGNORECASE)
+    for path in sorted(root.rglob("*.md")):
+        if ".git" in path.parts:
+            continue
+        rel = path.relative_to(root).as_posix()
+        for line_no, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            if "Emergency CA" in line and re.search(r"(?<![A-Za-z0-9_.])v1\.1(?![0-9])", line):
+                if not qualifier.search(line):
+                    fail(
+                        failures,
+                        f"{rel}:{line_no}: Emergency CA v1.1 wording must state it is not a contract version",
+                    )
+
+
+def validate(root: Path = ROOT) -> list[str]:
+    failures: list[str] = []
+    texts: dict[str, str | None] = {}
 
     for rel in REQUIRED_DOCS:
-        path = ROOT / rel
-        if not path.is_file():
-            fail(failures, f"missing required document: {rel}")
-        elif not path.read_text(encoding="utf-8").strip():
-            fail(failures, f"required document is empty: {rel}")
+        texts[rel] = read_text(root, rel, failures)
 
-    contract_version = ROOT / "docs/CONTRACT-VERSION.md"
-    if contract_version.is_file():
-        text = contract_version.read_text(encoding="utf-8")
-        checks = [
-            (r"\|\s*契约 tag（文档发布）\s*\|\s*`contract-v1\.5\.1`", "tag row contract-v1.5.1"),
-            (r"\|\s*wire 契约基线\s*\|\s*`contract-v1\.5\.0`", "wire baseline contract-v1.5.0"),
-            (r"\|\s*产品发布基线\s*\|\s*`v1\.0\.0`", "product baseline v1.0.0"),
-            (r"\|\s*OpenAPI `info\.version`\s*\|\s*`1\.5\.0`", "OpenAPI info.version 1.5.0"),
-            (r"docs-only", "docs-only marker"),
-            (r"### v1\.5\.1（docs-only）", "v1.5.1 change summary"),
-            (r"v1\.1.*产品.*里程碑|产品 v1\.1 里程碑", "v1.1 product milestone clarification"),
-        ]
-        for pattern, label in checks:
-            if not re.search(pattern, text, re.DOTALL):
-                fail(failures, f"docs/CONTRACT-VERSION.md: missing {label}")
-        if "S12 可作为 v1.1" in text and "废弃" not in text:
-            fail(failures, "docs/CONTRACT-VERSION.md: stale S12/v1.1 ambiguity without deprecation note")
+    contract_text = texts.get("docs/CONTRACT-VERSION.md")
+    if contract_text:
+        check_canonical_baseline(contract_text, failures)
 
-    for rel, tokens in CONTENT_CHECKS.items():
-        path = ROOT / rel
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
-        for token in tokens:
-            if token not in text:
-                fail(failures, f"{rel}: missing required normative content {token!r}")
+    for rel in BASELINE_LINK_DOCS:
+        if rel not in texts:
+            texts[rel] = read_text(root, rel, failures)
+        require_link(
+            failures,
+            rel,
+            texts.get(rel),
+            "CONTRACT-VERSION.md#1-当前冻结版本",
+        )
+
+    audit_text = texts.get("docs/audit-chain-and-export.md")
+    if audit_text:
+        check_audit_doc(audit_text, failures)
+    security_text = texts.get("docs/security-baseline.md")
+    if security_text:
+        check_security_doc(security_text, failures)
+    performance_text = texts.get("docs/performance-baseline.md")
+    if performance_text:
+        check_performance_doc(performance_text, failures)
+    release_text = texts.get("docs/release-and-deployment.md")
+    if release_text:
+        check_release_doc(release_text, failures)
 
     for rel, targets in INDEX_LINKS.items():
-        path = ROOT / rel
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
+        text = texts.get(rel)
+        if text is None:
+            text = read_text(root, rel, failures)
         for target in targets:
-            if target not in text:
-                fail(failures, f"{rel}: missing index link to {target}")
+            require_link(failures, rel, text, target)
 
-    # Wire version remains frozen at 1.5.0 (docs-only release).
-    openapi = ROOT / "api/openapi.yaml"
-    if not openapi.is_file():
-        fail(failures, "missing api/openapi.yaml")
-    else:
-        header = "\n".join(openapi.read_text(encoding="utf-8").splitlines()[:10])
-        if not re.search(r"^\s*version:\s*1\.5\.0\s*$", header, re.MULTILINE):
-            fail(failures, "api/openapi.yaml: info.version must remain 1.5.0 for docs-only contract-v1.5.1")
+    failures.extend(check_wire_baseline(root))
+    check_emergency_ca_wording(root, failures)
+    return failures
 
-    # Version/tag wording must stay consistent across docs that mention v1.1.
-    for rel in [
-        "docs/architecture.md",
-        "docs/data-dictionary.md",
-        "TODO.md",
-    ]:
-        path = ROOT / rel
-        if not path.is_file():
-            continue
-        text = path.read_text(encoding="utf-8")
-        if "Emergency CA" in text and "v1.1" in text and "非契约版本号" not in text:
-            fail(failures, f"{rel}: Emergency CA v1.1 wording must state it is not a contract version")
 
+def main() -> int:
+    failures = validate(ROOT)
     if failures:
         print("FAILED", file=sys.stderr)
         for message in failures:
             print(f"  {message}", file=sys.stderr)
         return 1
-    print("PASS  docs-only contract-v1.5.1 baseline and normative docs")
+    print("PASS  docs-only contract-v1.5.1 baseline, wire SHA-256 manifest and normative docs")
     return 0
 
 

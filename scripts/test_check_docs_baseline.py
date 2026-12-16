@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Regression tests for scripts/check_docs_baseline.py.
+
+They prove the docs-only gate fails on any wire file change/addition/removal
+and still passes for a pure documentation edit.
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+class CheckDocsBaselineTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.repo = Path(self.tmp.name) / "repo"
+        shutil.copytree(
+            ROOT,
+            self.repo,
+            ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
+        )
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def run_gate(self) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [sys.executable, str(self.repo / "scripts/check_docs_baseline.py")],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def assert_failure_mentions(self, result: subprocess.CompletedProcess[str], *needles: str) -> None:
+        self.assertNotEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        combined = result.stdout + result.stderr
+        for needle in needles:
+            self.assertIn(needle, combined)
+        self.assertIn("FAILED", combined)
+
+    def test_baseline_passes(self) -> None:
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertIn("PASS", result.stdout)
+
+    def test_docs_only_change_passes(self) -> None:
+        readme = self.repo / "README.md"
+        readme.write_text(readme.read_text(encoding="utf-8") + "\ndocs-only note\n", encoding="utf-8")
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_openapi_change_fails(self) -> None:
+        path = self.repo / "api/openapi.yaml"
+        path.write_text(path.read_text(encoding="utf-8") + "\n# wire change\n", encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "api/openapi.yaml", "docs-only")
+
+    def test_schema_change_fails(self) -> None:
+        path = self.repo / "schemas/device-status.schema.json"
+        path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "schemas/device-status.schema.json")
+
+    def test_example_change_fails(self) -> None:
+        path = self.repo / "schemas/examples/device-status.json"
+        path.write_text(path.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "schemas/examples/device-status.json")
+
+    def test_go_model_change_fails(self) -> None:
+        path = self.repo / "models/go/contracts.go"
+        path.write_text(path.read_text(encoding="utf-8") + "\n// wire change\n", encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "models/go/contracts.go")
+
+    def test_added_schema_file_fails(self) -> None:
+        (self.repo / "schemas/extra.schema.json").write_text("{}\n", encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "unexpected extra file", "schemas/extra.schema.json")
+
+    def test_removed_schema_file_fails(self) -> None:
+        (self.repo / "schemas/local-grant.schema.json").unlink()
+        self.assert_failure_mentions(self.run_gate(), "missing file", "schemas/local-grant.schema.json")
+
+
+if __name__ == "__main__":
+    unittest.main()

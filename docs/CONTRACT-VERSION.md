@@ -16,6 +16,8 @@
 | 冻结日期 | 2026-12-16 |
 | 路径版本 | `/v1` |
 
+> 本表是产品/wire/docs 版本基线的**唯一规范事实源**。`README.md`、`docs/README.md`、跨组件规范文档与 `specs/` 通过链接引用本表，避免重复维护版本号导致漂移；更新版本时只改本表并在变更摘要记录。
+
 **版本术语统一**：产品 `v1.0.0` 的发布基线是 wire `contract-v1.5.0` 并包含 S12 BreakGlass；`v1.1` 仅指 Emergency CA 等后续产品里程碑，**不是契约版本号**（“S12 可作为 v1.1”为废弃表述）。
 
 `contract-v1.5.1` 是 **docs-only** 文档澄清与索引 tag：与 `contract-v1.5.0` 相比，`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 与 `schemas/examples/` 字节完全相同，不新增端点/字段/枚举/错误码，不改变任何 wire 语义或既有样例/反例校验结果。下游沿用 `contract-v1.5.0` 生成的 DTO 即可，只需同步 pin/契约副本/golden 到 `contract-v1.5.1`（S13 T149）。
@@ -38,10 +40,11 @@
 python3 scripts/validate_contract.py
 python3 scripts/check_links.py
 python3 scripts/check_docs_baseline.py
+python3 scripts/test_check_docs_baseline.py
 cd models/go && gofmt -l . && go vet ./... && go test ./...
 ```
 
-`check_docs_baseline.py` 校验 docs-only 版本表与跨组件规范文档的存在性/关键内容（审计链、安全基线、性能阈值、发布索引）。
+`check_docs_baseline.py` 校验本文件§1 规范版本表与跨组件规范文档的结构化关键内容（审计链、安全基线、性能阈值、发布索引），并用内嵌的 `contract-v1.5.0` SHA-256 清单验证 wire 文件（`api/openapi.yaml`、`schemas/` 递归含 examples、`models/go/contracts.go`）字节一致、无增删改；`test_check_docs_baseline.py` 验证该门禁在 wire 文件被改动/增删时确实失败且纯文档改动通过。
 
 CI 入口：`.github/workflows/contract-ci.yml`。
 
@@ -49,7 +52,7 @@ CI 入口：`.github/workflows/contract-ci.yml`。
 
 - **向后兼容（minor）**：新增可选字段、新增响应字段、新增枚举值（客户端必须能处理未知枚举并渲染为 `UNKNOWN`）、新增可选接口。升级 `contract-v1.x.y`。
 - **破坏性变更（major）**：删除或重命名字段、改变必填性/类型/含义、删除枚举值、改变认证或错误语义、改变设备 UUID 与证书边界。必须升 `/v2` 或新的 major 契约 tag。
-- **docs-only（patch 文档发布）**：仅文档澄清、索引、规范或校验脚本变更，wire 文件字节不变、无行为语义变化；可发布 `contract-v1.x.y` annotated tag，但必须在变更摘要明确标注 docs-only 并列出 wire 无差异证据。`v1.0.0` 是产品发布基线，不是当前契约 tag。
+- **docs-only（patch 文档发布）**：仅文档澄清、索引、规范或校验脚本变更，wire 文件字节不变、无行为语义变化；可发布 `contract-v1.x.y` annotated tag，但必须在变更摘要明确标注 docs-only 并列出 wire 无差异证据（本仓库由 `check_docs_baseline.py` 的 SHA-256 清单强制）；tag 必须在 PR 合并后的合并提交上创建，不得指向未合并分支。`v1.0.0` 是产品发布基线，不是当前契约 tag。
 - **路径版本**：`/v1` 内不得删除或改义字段；`schema_version` / `SchemaVersion` / `schema_version` 独立于 tag，用于离线数据校验。
 - **审计字段命名**：HTTP 字段为 `snake_case`；`audit` 对象及审计事件保留规范 PascalCase/下划线拼写，这是唯一例外。
 - **不可变安全约束**：
@@ -124,20 +127,20 @@ diff -ru generated/ .generated/...
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库；docs-only 发布无需改变生成模型。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
 5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.1` 由 T149 完成，并用 `scripts/check_downstream_sync.py` 校验。
-6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。docs-only tag 同样先合并再打 annotated tag，下游只同步版本 pin/副本，不得产生/手写新 DTO。
+6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。docs-only tag 同样先合并后在合并提交上打 annotated tag，下游只同步版本 pin/副本，不得产生/手写新 DTO。
 
 ## 6. 变更摘要
 
 ### v1.5.1（docs-only）
 
-- **无 wire 变化**：`api/openapi.yaml`（`info.version=1.5.0`）、`schemas/*.schema.json`、`models/go/contracts.go`、`schemas/examples/` 与 `contract-v1.5.0` 字节一致；既有合法/反例样例与 OpenAPI 校验结果不变；`AuditEvent.SchemaVersion` 保持 `1.0`。
+- **无 wire 变化**：`api/openapi.yaml`（`info.version=1.5.0`）、`schemas/*.schema.json`、`models/go/contracts.go`、`schemas/examples/` 与 `contract-v1.5.0` 字节一致（`scripts/check_docs_baseline.py` 内嵌 SHA-256 清单校验包含 examples/ 在内的全部 wire 文件）；既有合法/反例样例与 OpenAPI 校验结果不变；`AuditEvent.SchemaVersion` 保持 `1.0`。
 - **版本术语统一**：产品 v1.0.0 发布基线 = wire `contract-v1.5.0` 且包含 S12 BreakGlass；`v1.1` 仅指 Emergency CA 等后续产品里程碑，不是契约版本号；移除旧歧义表述。
 - **新增跨组件规范性文档**：
   - `docs/audit-chain-and-export.md`：`Record_Hash` 预像（投影后事件移除自身 `Record_Hash`、设置 `Prev_Record_Hash`、RFC 8785 JCS canonicalize 后 SHA-256）、全零 genesis、purge anchor/head、projection 版本 1/2/3 行为、WORM JSONL header/event + manifest/sidecar 格式、批次成员完整性与 `rejected_event_ids` 重算合法性、离线 verifier 预期；明确 `Prev_Record_Hash`/`Record_Hash` 为 CA 服务端生成字段，客户端上传值不具权威性。
-  - `docs/performance-baseline.md`：固定 20 万设备数据规模、峰值 1,000 req/s 混合负载、5,000 audit events/s（batch ≤500）、bundle/KRL `If-None-Match`/304 行为；参考环境/资源预算、测量方法、warmup/持续时长、PR smoke/CI 规模/release 全量 profile 与可判定通过/失败阈值（零非预期 5xx、合法成功率、p95/p99、审计零丢失/零重复、304 正确性、资源预算与清理）。
-  - `docs/security-baseline.md`：mTLS 适用于已注册客户端接口；enroll 为 HTTPS + 一次性 enrollment token（预置证书时可同时 mTLS）；admin/device/approver token 最少 claims、过期与重放语义；adminToken 强制 mTLS；非浏览器客户端不引入 CSRF token；私钥不落盘、日志脱敏、fail-closed、内部 `/healthz`·`/readyz`·`/metrics` 边界与核对项。
+  - `docs/performance-baseline.md`：固定 20 万设备数据规模、峰值 1,000 req/s 混合负载、5,000 audit events/s（batch ≤500）、bundle/KRL `If-None-Match`/304 行为；参考环境/资源预算（区分发布参考环境与本地/CI 12C/8G 存储预算、NAS 归档与每轮清理预算）、测量方法、warmup/持续时长、PR smoke/CI 规模/release 全量 profile 与可判定通过/失败阈值（零非预期 5xx、合法成功率、p95/p99、审计零丢失/零重复、304 正确性、资源预算与清理）。
+  - `docs/security-baseline.md`：mTLS 适用于已注册客户端接口；enroll 为 HTTPS + 一次性 enrollment token（OpenAPI `bearerFormat: opaque`、非 JWT；预置证书时可同时 mTLS）；admin/device/approver JWT token 最少 claims、过期与重放语义；`deviceToken` 固定 `role=cli`；adminToken 强制 mTLS；非浏览器客户端不引入 CSRF token；私钥不落盘、日志脱敏、fail-closed、内部 `/healthz`·`/readyz`·`/metrics` 边界与核对项。
   - `docs/release-and-deployment.md`、`docs/README.md` 与顶层 `README.md`：跨组件文档索引/职责矩阵、参考部署拓扑、运维与 enrollment 引导路径、CI 门禁（Windows x64/arm64 + Linux；macOS deferred 不声称绿）与人工验收门禁（未执行明确记录）、发布/升级回滚/证据要求。
-- **校验与治理**：新增 `scripts/check_docs_baseline.py` 纳入本地与 CI 校验；更新 `TODO.md`、`GLOSSARY`/架构/数据字典引用与 `docs/agents/review-checklist.md` 的性能敏感变更复跑基线要求；打 annotated tag `contract-v1.5.1`。
+- **校验与治理**：新增 `scripts/check_docs_baseline.py`（内嵌 `contract-v1.5.0` wire SHA-256 清单与结构化文档检查）及 `scripts/test_check_docs_baseline.py` 并纳入本地与 CI 校验；更新 `TODO.md`、`docs/architecture.md`/`docs/data-dictionary.md` 引用与 `docs/agents/review-checklist.md` 的性能敏感变更复跑基线要求；合并后在合并提交上创建 annotated tag `contract-v1.5.1`。
 - **下游同步**：CA/Linux/Windows 仅需把 CI pin、契约 schema/example 副本与 golden 同步到 `contract-v1.5.1`（S13 T149），无客户端 DTO 变化；实现侧按安全基线/审计链/性能基线补齐证据与压测。
 
 ### v1.5.0

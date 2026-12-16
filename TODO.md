@@ -62,7 +62,7 @@
 
 ## 工程化事项
 
-- [x] S13 契约 v1.5.1 docs-only 基线：统一产品 v1.0.0 / wire contract-v1.5.0 术语；发布 `docs/audit-chain-and-export.md`、`docs/security-baseline.md`、`docs/performance-baseline.md`、`docs/release-and-deployment.md`、`docs/README.md` 与顶层 `README.md`；新增 `scripts/check_docs_baseline.py` 与 annotated tag `contract-v1.5.1`；wire 文件保持不变。（2026-12-16 S13 T146）
+- [x] S13 契约 v1.5.1 docs-only 基线：统一版本术语（唯一规范表见 `docs/CONTRACT-VERSION.md` §1）；发布 `docs/audit-chain-and-export.md`、`docs/security-baseline.md`、`docs/performance-baseline.md`、`docs/release-and-deployment.md`、`docs/README.md` 与顶层 `README.md`；新增 `scripts/check_docs_baseline.py`/`scripts/test_check_docs_baseline.py` 与合并后在合并提交上创建的 annotated tag `contract-v1.5.1`；wire 文件保持不变。（2026-12-16 S13 T146）
 - [x] 用 OpenAPI 生成 Go/C#/Kotlin 客户端类型，禁止手写多套字段：Go/C# 固定版本生成命令已写入 `docs/CONTRACT-VERSION.md`；本仓库仍保留契约映射模型用于文档。（2026-12-09 S0）
 - [ ] Kotlin/Android 契约类型生成：待 S14 选定 SSH/序列化库与 Android 工程后补齐，禁止提前手写临时 DTO。
 - [ ] 下游仓库接入生成类型，并在 CI 增加“重新生成无差异”门禁（CA、Windows、Linux；Android 后置）。

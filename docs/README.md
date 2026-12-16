@@ -1,6 +1,6 @@
 # 跨组件文档索引
 
-本仓库 `wuyuzaddd/ssh-ca-center` 是 SSH CA 体系的契约与跨组件规范事实源，不包含 CA/客户端实现代码。当前发布基线为**产品 v1.0.0 / wire `contract-v1.5.0`（含 S12 BreakGlass）/ 文档 `contract-v1.5.1`（docs-only）**；`v1.1` 仅指 Emergency CA 等后续产品里程碑（不是契约版本号）。
+本仓库 `wuyuzaddd/ssh-ca-center` 是 SSH CA 体系的契约与跨组件规范事实源，不包含 CA/客户端实现代码。版本基线的唯一规范表见 [CONTRACT-VERSION.md §1](CONTRACT-VERSION.md#1-当前冻结版本)（产品 `v1.0.0` / wire `contract-v1.5.0` 含 S12 BreakGlass / docs-only tag `contract-v1.5.1`；`v1.1` 仅指 Emergency CA 等后续产品里程碑，不是契约版本号）。
 
 ## 契约与语义
 
@@ -52,6 +52,7 @@
 python3 scripts/validate_contract.py
 python3 scripts/check_links.py
 python3 scripts/check_docs_baseline.py
+python3 scripts/test_check_docs_baseline.py
 ```
 
 契约仓库只做文档入口与跨组件规范，链接必须保持可达；schema/OpenAPI/Go 模型的任何语义变化仍须按 [CONTRACT-VERSION.md](CONTRACT-VERSION.md) §3 升级版本。

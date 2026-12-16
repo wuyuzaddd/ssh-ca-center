@@ -2,15 +2,9 @@
 
 > 交叉引用：Spec https://github.com/wuyuzaddd/ssh-ca-center/issues/163、Epic https://github.com/wuyuzaddd/ssh-ca-center/issues/164、T146 https://github.com/wuyuzaddd/ssh-ca-center/issues/165。
 
-## 1. 版本术语与发布基线（统一口径）
+## 1. 版本术语与发布基线
 
-| 名称 | 值 / 含义 |
-|---|---|
-| 产品发布基线 | **v1.0.0**：包含 S0–S12 已交付能力与 S12 BreakGlass；wire 基线为 `contract-v1.5.0` |
-| wire 契约基线 | **`contract-v1.5.0`**：OpenAPI `info.version=1.5.0`、JSON Schema、Go 模型、错误码、字段、枚举、端点冻结不变 |
-| 当前契约 tag | **`contract-v1.5.1`**（**docs-only** annotated tag）：仅跨组件文档澄清、索引与校验脚本；`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 与 `contract-v1.5.0` 字节一致，无 wire 语义变更 |
-| 后续产品里程碑 | **v1.1**：仅指 Emergency CA、Android/SIEM 等后续产品里程碑，**不是契约版本号**；“S12 可作为 v1.1”等旧表述已废弃 |
-| 路径/数据版本 | `/v1` 路径不变；`AuditEvent.SchemaVersion=1.0`、`DeviceLifecycleEvent.SchemaVersion=1.0`、bundle `schema_version=1.0` 不变 |
+版本术语、产品/wire/docs 对应关系与数据版本以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为唯一事实源，本节不再复制版本表。发布流程中的 tag 规则以 [`CONTRACT-VERSION.md`](CONTRACT-VERSION.md) §3 与本节为准：`contract-v1.5.1` 是 **docs-only** 发布 tag，wire 内容与 `contract-v1.5.0` 一致。
 
 `contract-v1.5.1` 的文档内容见：[`CONTRACT-VERSION.md`](CONTRACT-VERSION.md)、[`audit-chain-and-export.md`](audit-chain-and-export.md)、[`security-baseline.md`](security-baseline.md)、[`performance-baseline.md`](performance-baseline.md)。
 
@@ -46,9 +40,9 @@
 
 ### 4.1 契约发布
 
-1. 在契约分支通过 `scripts/agent-test.sh`（`validate_contract.py`、`check_links.py`、`check_docs_baseline.py`、脚本语法、Go `gofmt`/`vet`/`test`）。
-2. 确认冻结 wire 文件（`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go`）相对 `contract-v1.5.0` 无差异；`validate_contract.py` 的样例/反例/OpenAPI 校验结果不变。
-3. 合并后创建 annotated tag **`contract-v1.5.1`**（docs-only），记录 commit SHA；下游 pin/契约副本/golden 同步由 S13 T149 完成。
+1. 在契约分支通过 `scripts/agent-test.sh`（`validate_contract.py`、`check_links.py`、`check_docs_baseline.py`、`test_check_docs_baseline.py`、脚本语法、Go `gofmt`/`vet`/`test`）。
+2. 确认冻结 wire 文件（`api/openapi.yaml`、`schemas/*.schema.json` 及 `schemas/examples/`、`models/go/contracts.go`）相对 `contract-v1.5.0` 字节一致（`check_docs_baseline.py` 内嵌 `contract-v1.5.0` SHA-256 清单会拒绝任何改动/增删）；`validate_contract.py` 的样例/反例/OpenAPI 校验结果不变。
+3. 合并后（PR merge 完成）在合并提交上创建 annotated tag **`contract-v1.5.1`**（docs-only），记录 commit SHA；**不得在功能分支/未合并提交上创建或移动该 tag**。下游 pin/契约副本/golden 同步由 S13 T149 完成。
 4. 下游仓库 CI pin 与契约副本必须同步到 `contract-v1.5.1`，并通过 `scripts/check_downstream_sync.py`；客户端 DTO 无变化，不得因 docs-only 版本引入字段变化。
 
 ### 4.2 部署、升级与回滚

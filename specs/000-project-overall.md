@@ -57,7 +57,7 @@
 
 ## Implementation Decisions
 
-- **Contract-first**: OpenAPI + JSON Schema are the wire contract; Go/C#/Kotlin types are generated or synchronized. 当前发布基线见 `docs/CONTRACT-VERSION.md`（产品 v1.0.0 / wire `contract-v1.5.0` / docs `contract-v1.5.1`）。
+- **Contract-first**: OpenAPI + JSON Schema are the wire contract; Go/C#/Kotlin types are generated or synchronized. 版本基线以 [`docs/CONTRACT-VERSION.md` §1](../docs/CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准。
 - **New CA service**: the `/v1` service is added to the existing CA repository; the legacy `/cert/requests` API is not restored. Signer and certificate-encoding code are reused.
 - **Trust root**: KMS/HSM holds the CA key. Development may use file/ssh-agent; production must use OpenBao Transit, GCP KMS or an HSM-backed Signer.
 - **State**: Postgres stores requests, approvals, devices, subjects, idempotency keys, audit outbox, CA keys, bundles, KRL versions and BreakGlass entitlements.

@@ -648,7 +648,7 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 
 | 路径 | 内容 |
 |---|---|
-| [`../README.md`](../README.md) | 仓库入口、版本基线（产品 v1.0.0 / wire contract-v1.5.0 / docs contract-v1.5.1）与文档导航 |
+| [`../README.md`](../README.md) | 仓库入口与文档导航（版本基线唯一规范表见 [`CONTRACT-VERSION.md`](CONTRACT-VERSION.md) §1） |
 | [`README.md`](README.md) | 跨组件文档索引与仓库资产职责 |
 | [`architecture.md`](architecture.md) | 架构说明、接口总览、设计决策、轮换与安全基线 |
 | [`api/openapi.yaml`](../api/openapi.yaml) | OpenAPI 3.1.0 接口契约（证书/审批/信任/设备/审计 + BreakGlass 管理接口） |
@@ -677,7 +677,7 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | [`schemas/examples/`](../schemas/examples/) | 合法/非法样例，用于 CI 校验 |
 | [`scripts/validate_contract.py`](../scripts/validate_contract.py) | 契约 CI：Schema 样例、反例、OpenAPI 校验 |
 | [`scripts/check_links.py`](../scripts/check_links.py) | 文档相对链接检查 |
-| [`scripts/check_docs_baseline.py`](../scripts/check_docs_baseline.py) | docs-only 版本表与跨组件规范文档内容校验 |
+| [`scripts/check_docs_baseline.py`](../scripts/check_docs_baseline.py) | docs-only 版本表/规范文档结构化校验与 wire 文件 `contract-v1.5.0` SHA-256 基线校验 |
 | [`.github/workflows/contract-ci.yml`](../.github/workflows/contract-ci.yml) | 契约仓库 CI：契约校验、gofmt、go vet/test、链接检查 |
 | [`GLOSSARY.md`](../GLOSSARY.md) | 领域术语：Subject / Initiator / Approver / TransportHop / LocalGrant |
 | [`TODO.md`](../TODO.md) | 后续版本能力、待确认设计与工程化事项 |

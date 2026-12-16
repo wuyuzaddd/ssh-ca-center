@@ -1,7 +1,7 @@
 # 性能与容量验收基线
 
-> 版本基线：产品 v1.0.0 / wire `contract-v1.5.0` / 文档 `contract-v1.5.1`（docs-only）。
-> 本文固定 20 万设备规模、峰值 1,000 req/s 混合负载与 5,000 audit events/s（batch ≤500）的参考环境、测量方法与通过/失败阈值。CA 仓库的压测 harness、PR CI 轻量 smoke、CI 20 万规模中等负载和发布前全量 profile 必须以本文为唯一验收依据，不得用内部微基准替代外部 HTTP/mTLS 证据。
+> 版本基线：以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准（本文随 docs-only `contract-v1.5.1` 发布，不改变 wire 契约）。
+> 本文固定 20 万设备规模、峰值 1,000 req/s 混合负载与 5,000 audit events/s（batch ≤500）的参考环境、测量方法与通过/失败阈值。CA 仓库的压测 harness、PR CI 轻量 smoke、CI 20 万设备规模中等负载和发布前全量 profile 必须以本文为唯一验收依据，不得用内部微基准替代外部 HTTP/mTLS 证据。
 
 ## 1. 固定数据规模与参考部署环境
 
@@ -12,9 +12,9 @@
 - 预置 CA 公钥 bundle（至少一个 `ACTIVE` key）与 KRL；预置审计链与导出状态；所有签名/吊销/授权前置数据在正式测量前准备好。
 - 负载必须通过真实 HTTPS + mTLS 访问真实 CA 进程与真实 Postgres；不得用内存 store 或直接函数调用替代。批量审计事件通过 `POST /v1/audit/events` 上传，批次大小 ≤500。
 
-### 1.2 参考部署环境（发布门禁）
+### 1.2 参考部署环境与执行存储预算
 
-单机 Linux x86_64，**12 个逻辑核、8 GiB RAM、无 swap**，本地 SSD（ext4）至少 20 GiB 可用；Postgres 数据目录与 WAL 必须留在本地盘，专用 SMB NAS 只存放 WORM 导出、报告与日志（不存放 Postgres 数据/WAL）。
+计算与内存规格（发布参考环境与本地/CI 全量 profile 共用下限）：单机 Linux x86_64，**12 个逻辑核、8 GiB RAM、无 swap**；CA 进程 `GOMAXPROCS=4` 等资源归属见下表。Postgres 数据目录与 WAL 必须留在本地盘；专用 SMB NAS（例如 `/mnt/sshca-nas/tmp/sshca-s13`）只存放 WORM 导出、报告与日志（不存放 Postgres 数据/WAL），CI 同样把报告/导出写到 artifact 而非 runner 本地盘。
 
 | 组件 | 资源预算（上限） | 说明 |
 |---|---|---|
@@ -24,8 +24,22 @@
 | 压测 harness | 2 CPU / 1.5 GiB RSS | 外部 HTTP/mTLS 客户端，记录逐请求结果 |
 | OS 与余量 | 1 CPU / 1.5 GiB RSS | 总内存预算 = 8.0 GiB，不得 OOM |
 
+**执行存储预算（按环境区分）**：
+
+| 执行环境 | 本地盘要求 / 峰值预算 | 说明 |
+|---|---|---|
+| 发布参考环境（release 全量证明） | 本地 SSD（ext4）**≥ 20 GiB 可用** | 可保留整轮 Postgres 数据/WAL、临时密钥与完整导出；仍必须按 §1.3 清理并归档证据 |
+| 本地/CI（12C/8G，约 8 GiB 可用本地盘） | Postgres 数据+WAL **≤ 4 GiB**；临时密钥/进程日志/本地暂存 **≤ 1 GiB**；合计峰值 **≤ 5 GiB**，并保留 **≥ 2 GiB** 余量 | 使本机 12 核/8 GiB/约 8 GiB 可用盘可以执行单轮 release 全量 profile；WORM 导出/报告/日志边生成边写入 NAS 或 CI artifact，不在本地盘累积 |
+| CI 20 万规模中等负载 profile | Postgres 数据+WAL **≤ 2 GiB**；临时文件 **≤ 0.5 GiB** | 报告/导出上传 artifact；记录 runner 实际硬件与存储 |
+| PR CI 轻量 smoke | 本地峰值 **≤ 0.5 GiB** | 结束后清理临时 DB/密钥/日志 |
+
 - 参考环境不包含额外反向代理；CA 直接绑定本机 HTTPS 监听。所有进程与内存可通过 cgroup/`taskset`/`GOMAXPROCS` 限制；测量开始时确认无其他重负载进程。
-- 资源预算按整个测量窗口的持续峰值 RSS/CPU 统计；任何组件超过预算、进程重启或 OOM 均判定失败。测量结束必须清理临时 DB、进程、临时密钥与临时文件，且不得提交 secrets/私钥/DB dump。
+- 资源预算按整个测量窗口的持续峰值 RSS/CPU 统计；任何组件超过预算、进程重启或 OOM 均判定失败。
+
+### 1.3 数据与清理预算
+
+- 单轮 release 全量 profile 的本地盘数据上限：200,000 设备基础数据 + 本轮 1,500,000 条审计事件（300 s × 5,000 events/s），通过 `max_wal_size`/checkpoint 与轮次间清理把 Postgres 数据+WAL 控制在 §1.2 预算内（本地 12C/8G 环境 ≤ 4 GiB）。
+- 每轮结束（或开始下一轮前）必须：① 将本轮 WORM JSONL/manifest/sidecar、机器可读报告与关键日志流式/复制到 NAS 或 CI artifact 并校验哈希；② 清理本轮审计事件/outbox/临时导出/临时密钥与临时日志（可保留 200,000 设备基础数据，但须 `VACUUM` 或重建临时数据目录使本地占用回到预算内），确认本地盘剩余 ≥ 2 GiB；③ 删除本地临时 DB/dump/密钥文件，不得提交 secrets/私钥/DB dump。清理结果写入报告。
 
 ## 2. 固定负载 profile
 
@@ -45,7 +59,7 @@
 | 4% | `GET /v1/revocations/krl` | 90% 带当前 ETag 的 `If-None-Match`（期望 304），10% 无条件/错 ETag（期望 200） | 200 或 304 |
 | 1% | `POST /v1/audit/events` | 每批 500 个唯一合法事件，设备签名，`Idempotency-Key` 唯一；合计 5,000 events/s | 202 |
 
-- 在 300 秒测量前执行 **60 秒 warmup**（同 profile，统计丢弃）；同一参考环境连续执行 **3 轮**独立测量（每轮重建/清理临时运行状态，不重建 200,000 设备基础数据或说明复用方式），**每一轮都必须通过**第 4 节全部阈值。
+- 在 300 秒测量前执行 **60 秒 warmup**（同 profile，统计丢弃）；同一参考环境连续执行 **3 轮**独立测量（每轮按 §1.3 归档并清理临时运行状态，不重建 200,000 设备基础数据或说明复用方式），**每一轮都必须通过**第 4 节全部阈值。
 - 条件请求（bundle/KRL/轮询）必须覆盖“资源未变更时的 304”与“ETag 变化后返回 200 + 新 ETag”两类行为；测量期间至少产生 1 次可控的 ETag 变更（例如 bundle/KRL 版本更新）以验证 200/304 切换，且预期 304 请求比例不得低于上述权重。
 
 ### 2.2 CI 规模 profile（普通 CI 持续执行）
@@ -87,7 +101,7 @@ Release 全量 profile 每轮必须同时满足下列全部阈值；CI 规模 pr
 | 吞吐 | 完成合法请求速率 / 审计事件速率 | ≥ **990 req/s** 且 ≥ **4,950 events/s**（目标值的 99%） |
 | 审计完整性 | 丢失/重复/拒绝 | 发送唯一事件数 = receipt `accepted` 总和；**0 丢失、0 重复、0 意外拒绝**；批成员与链/签名验证全部通过 |
 | 304 正确性 | ETag / `If-None-Match` | 期望 304 的请求 **100%** 返回 304 且无实体体；期望 200 的请求 **100%** 返回 200 + 正确 ETag/资源；错误状态码或 body 任一即失败 |
-| 资源预算 | 进程 RSS/CPU、稳定性 | 各组件持续 RSS/CPU 不超 §1.2 预算；**0 OOM、0 进程重启、0 非预期 5xx/连接错误** |
+| 资源预算 | 进程 RSS/CPU、存储、稳定性 | 各组件持续 RSS/CPU 不超 §1.2 预算；本地盘占用不超 §1.2 对应环境存储预算（本地 12C/8G 全量 profile 峰值 ≤ 5 GiB 且保留 ≥ 2 GiB 余量）；**0 OOM、0 进程重启、0 非预期 5xx/连接错误** |
 | 稳定性/清理 | 运行与收尾 | 3 轮 release 每轮均通过；无残留临时 DB/进程/临时密钥/未归档证据；不得提交 secrets/私钥/DB dump |
 
 - 任一指标未达阈值、证据缺失/不可复现、或出现 harness/CA/Postgres 错误均判定 **FAIL**；不得以“平均值达标”或跳过某轮替代逐轮判定。

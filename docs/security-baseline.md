@@ -1,6 +1,6 @@
 # 安全基线与核对项（v1.0.0 / contract-v1.5.1）
 
-> 版本基线：产品 v1.0.0 / wire `contract-v1.5.0`（含 S12 BreakGlass）/ 文档 `contract-v1.5.1`（docs-only）。
+> 版本基线：以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准（本文随 docs-only `contract-v1.5.1` 发布，不改变 wire 契约与错误码）。
 > 本文澄清既有安全语义，**不改变** `api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 或错误码。实现与验收必须以此作为共同基线；具体证据由 S13 安全验证票（T152）和 QA/发布记录引用核对。
 
 ## 1. 传输与认证边界
@@ -9,16 +9,16 @@
 
 - **已注册客户端接口全部运行在 HTTPS + mTLS 之上**：CA 验证客户端证书由企业设备 CA 签发、未撤销，并与设备记录/令牌绑定一致。缺证书、错误证书、已撤销设备证书或证书指纹不匹配均拒绝（`401`/`403`，按合约错误码）。
 - **唯一首次注册例外**：`POST /v1/devices/enroll` 不要求已有设备证书，使用 HTTPS + MDM/CMDB 预置的一次性 `enrollmentToken`（请求体携带 CSR，私钥不离开设备）。若部署已预置客户端证书，可同时要求 mTLS；不得因注册例外放宽其他已注册接口。
-- **enrollment token**：短有效期、单次使用、绑定 `device_uuid` 与 `subject_uuid`（以及 `client_type`、Subject 归属/类型），服务端只存哈希，消费必须原子（未使用且在有效期内）；重放/过期/绑定不匹配/正文与 token 不一致（`DEVICE_MISMATCH`）必须失败且不得签发 mTLS 证书或 device token。不新增 enrollment token HTTP 管理端点；生产由 MDM/CMDB 通过 CA 运维 CLI/seed 路径发放，开发/compose 复用同一路径。
+- **enrollment token**：OpenAPI 中为 `bearerFormat: opaque` 的一次性不透明凭据（不是 JWT），短有效期、单次使用、绑定 `device_uuid` 与 `subject_uuid`（以及 `client_type`、Subject 归属/类型），服务端只存哈希，消费必须原子（未使用且在有效期内）；重放/过期/绑定不匹配/正文与 token 不一致（`DEVICE_MISMATCH`）必须失败且不得签发 mTLS 证书或 device token。不新增 enrollment token HTTP 管理端点；生产由 MDM/CMDB 通过 CA 运维 CLI/seed 路径发放，开发/compose 复用同一路径。
 
 ### 1.2 Token 模型、最少 claims、过期与重放语义
 
-所有 bearer token 为短时 JWT（服务端验签，拒绝 `alg=none`/未知算法、篡改、错误 `iss`/`aud`/`role`），仅通过 `Authorization: Bearer` 传输；作为 Bearer 头时必须是可打印 ASCII `0x21`–`0x7E` 且长度 32–8192（OpenAPI 既有约束）。具体角色：
+`adminToken`、`deviceToken`、`approverToken` 是短时 JWT（OpenAPI `bearerFormat: JWT`；服务端验签，拒绝 `alg=none`/未知算法、篡改、错误 `iss`/`aud`/`role`），具体角色见下表。`enrollmentToken` 为 `bearerFormat: opaque`，**不是 JWT**，不得按 JWT 解析/验签，也不适用下表的 JWT 最少 claims/过期规则；其一次性与绑定语义见 §1.1。所有上述 bearer token 仅通过 `Authorization: Bearer` 传输；作为 Bearer 头时必须是可打印 ASCII `0x21`–`0x7E` 且长度 32–8192（OpenAPI 既有约束）。具体角色：
 
 | Token | 用途与强制 mTLS | 最少 claims（服务端必须校验） | 过期与绑定 |
 |---|---|---|---|
 | `adminToken` | 设备撤销、BreakGlass entitlement 创建/撤销等管理操作；**必须同时有有效 mTLS 客户端证书**，仅泄漏 bearer token 不足以通过 | `sub`（管理员账号，非空）、`role`（admin 角色）、`aud`（管理受众）、`exp` | `exp` 为 UTC Unix 秒且必须存在；`now >= exp` 立即拒绝（不给予过期宽限）；建议/实现同时校验 `iss`、`iat`/未来时钟偏差与记录 `jti`；每次管理操作写 CA 内部管理审计（不新增 v1.5 `AuditEvent`） |
-| `deviceToken` | 已注册设备/CLI 的证书、轮询、信任、设备状态、审计上传等；必须 mTLS，且绑定设备身份 | `sub`（= 设备 UUID）、`role`（设备角色；OpenAPI `deviceToken` 描述记为 `role=cli`，部署必须选定唯一的设备角色标识并拒绝 admin/approver 等其他角色）、`aud`（设备接口受众）、`exp`，以及与 mTLS 客户端证书绑定的指纹 claim（如 `mtls_fingerprint_sha256` 等于对端证书指纹）或等效通道校验 | `now >= exp` 拒绝；设备被撤销/停用后即使 token 未过期也拒绝；token 的 device UUID 必须与请求路径/正文/审计 `Initiator_UUID` 及 mTLS 证书绑定一致，跨设备使用拒绝 |
+| `deviceToken` | 已注册设备/CLI 的证书、轮询、信任、设备状态、审计上传等；必须 mTLS，且绑定设备身份 | `sub`（= 设备 UUID）、`role=cli`（固定值，与 OpenAPI `deviceToken` 描述一致；拒绝 `admin`/`approver` 等其他角色）、`aud`（设备接口受众）、`exp`，以及与 mTLS 客户端证书绑定的指纹 claim（如 `mtls_fingerprint_sha256` 等于对端证书指纹）或等效通道校验 | `now >= exp` 拒绝；设备被撤销/停用后即使 token 未过期也拒绝；token 的 device UUID 必须与请求路径/正文/审计 `Initiator_UUID` 及 mTLS 证书绑定一致，跨设备使用拒绝 |
 | `approverToken` | GUI 审批端待审批列表/详情/决策；必须 mTLS，且设备必须为 GUI 且 `approval_capable=true` | `sub`（审批 Subject/账号）、`role`（approver 角色）、`device_uuid`、`amr`（含 `hwk`/Windows Hello 等本地认证）、`auth_time`（或等价认证时间 claim；决策还校验正文 `approver.authenticated_at` 新鲜度，默认 5 分钟内且不得超前服务器时钟）、`aud`（审批受众）、`exp`，以及 mTLS 指纹绑定 | `now >= exp` 拒绝；审批设备撤销或审批能力撤销后立即拒绝；审批设备必须属于认证 Subject，第二审批人必须为不同 Subject 且至少一人非发起人；正文 `Approver.Account` 仅展示，不覆盖认证主体 |
 
 通用规则：
