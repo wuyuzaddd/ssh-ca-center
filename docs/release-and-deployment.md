@@ -47,7 +47,7 @@
 
 ### 4.2 部署、升级与回滚
 
-- **零起点部署**：按 CA/Linux/Windows 组件文档从空环境部署（compose 支持清理重跑）；不得依赖未文档化的手工步骤。README/配置样例/systemd units/安装包必须与发布 commit/tag 对应。
+- **零起点部署**：跨组件端到端步骤、命令与清理见 [`zero-to-deploy.md`](zero-to-deploy.md)（并链接 CA/Linux/Windows 各自文档）；按 CA/Linux/Windows 组件文档从空环境部署（compose 支持清理重跑）；不得依赖未文档化的手工步骤。README/配置样例/systemd units/安装包必须与发布 commit/tag 对应。
 - **升级**：版本升级保留 Postgres 状态与审计链不可变语义；迁移可重复/幂等并在启动前验证；过期/撤销/权限变化按 fail-closed 语义生效。
 - **回滚**：必须可回滚到上一版本且不丢失审计/状态（不得删除或改写已发布审计链/entitlement/撤销状态）；回滚 smoke 必须验证 API 与数据仍可用，审计链可继续验证。具体命令与限制由 CA/Linux/Windows 仓库文档给出并测试。
 - **安全与数据**：不提交 secrets、私钥、token、DB dump、`.env`；NAS 仅存 WORM 导出/报告/日志，凭据放仓库外 0600 文件；本地测试遵守 CPU 预算 wrapper（`scripts/agent-test.sh`，CI 不设置人工 CPU 限制；bwssh 本地默认拒绝 `dotnet`，除非显式受限放行）。

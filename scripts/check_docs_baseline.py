@@ -112,6 +112,7 @@ REQUIRED_DOCS = [
     "docs/security-baseline.md",
     "docs/performance-baseline.md",
     "docs/release-and-deployment.md",
+    "docs/zero-to-deploy.md",
 ]
 
 BASELINE_LINK_DOCS = [
@@ -121,6 +122,7 @@ BASELINE_LINK_DOCS = [
     "docs/security-baseline.md",
     "docs/performance-baseline.md",
     "docs/release-and-deployment.md",
+    "docs/zero-to-deploy.md",
     "specs/000-project-overall.md",
 ]
 
@@ -130,6 +132,7 @@ INDEX_LINKS = {
         "docs/security-baseline.md",
         "docs/performance-baseline.md",
         "docs/release-and-deployment.md",
+        "docs/zero-to-deploy.md",
         "docs/README.md",
     ],
     "docs/README.md": [
@@ -137,6 +140,7 @@ INDEX_LINKS = {
         "security-baseline.md",
         "performance-baseline.md",
         "release-and-deployment.md",
+        "zero-to-deploy.md",
     ],
 }
 
@@ -718,6 +722,191 @@ def check_emergency_ca_wording(root: Path, failures: list[str]) -> None:
                     )
 
 
+def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
+    rel = "docs/zero-to-deploy.md"
+    for pattern, label in [
+        (r"前置", "prerequisites section"),
+        (r"版本.*组件.*边界|版本与基线", "version/component boundary section"),
+        (r"构建", "build section"),
+        (r"配置.*(?:秘密|secrets)|秘密.*配置", "secrets/configuration section"),
+        (r"零起点|部署步骤", "zero-to-deploy stack section"),
+        (r"Linux", "Linux client section"),
+        (r"Windows", "Windows client section"),
+        (r"注册|enroll", "enrollment section"),
+        (r"升级", "upgrade section"),
+        (r"回滚", "rollback section"),
+        (r"排障|清理", "troubleshooting/cleanup section"),
+        (r"已知缺口|验收记录", "known gaps/evidence section"),
+    ]:
+        if not has_heading(text, pattern):
+            fail(failures, f"{rel}: missing zero-to-deploy section heading: {label}")
+
+    # Independent cross-component references must be full URLs / cross-repo refs.
+    for url_part in [
+        "https://github.com/wuyuzaddd/ssh-cert-authority/blob/main/deploy/compose/README.md",
+        "https://github.com/wuyuzaddd/ssh-ca-linux/blob/main/docs/systemd.md",
+        "https://github.com/wuyuzaddd/bwssh/blob/master/docs/ca-mode.md",
+        "https://github.com/wuyuzaddd/bwssh/blob/master/docs/ca-mode-deployment.md",
+    ]:
+        if url_part not in text:
+            fail(failures, f"{rel}: missing component documentation URL {url_part!r}")
+
+    for ident in (
+        "contract-v1.5.1",
+        "contract-v1.5.0",
+        "v1.0.0",
+        "Postgres",
+        "WAL",
+        "NAS",
+        "ca-admin enrollment-token issue",
+        "compose-smoke.sh",
+        "upgrade-rollback-smoke.sh",
+        "Bitwarden",
+        "macOS",
+        "ssh-ca-daemon",
+        "ssh-ca-trust-helper",
+        "systemd-tmpfiles",
+        "down -v",
+        "T151",
+        "T154",
+        "T156",
+        "BreakGlass",
+        "真实目标机 sshd",
+        "KMS/HSM",
+        "ca-dev-init",
+        "ca-init",
+        "token-hmac-secret",
+        "ca-admin key add",
+        "ca-admin key deprecate",
+        "ca-admin key revoke",
+        "grace_period_ends_at",
+        "ErrCAKeyGraceActive",
+        "UPDATE ca_keys SET grace_period_ends_at",
+        "--emergency",
+        "TrustedUserCAKeys",
+        "RevokedKeys",
+        "/usr/lib/tmpfiles.d/ssh-ca.conf",
+        "/usr/lib/sysusers.d/ssh-ca.conf",
+        "systemd-sysusers",
+        "sudo id ssh-ca",
+        "/etc/pam.d/ssh-ca",
+        "/run/secrets",
+        "/usr/share/doc/ssh-ca/config.example.json",
+        "/usr/share/doc/ssh-ca/ssh-ca.env.example",
+        "previous-schema fixture",
+        "ssh-ca_1.0.0_amd64.deb",
+    ):
+        require_identifier(failures, rel, text, ident)
+    if "<project>" in text or "/etc/ssh-ca/..." in text or "<new-version>" in text:
+        fail(failures, f"{rel}: document must not contain literal placeholder commands")
+    require_regex(failures, rel, text, r"独立[^\n]*(?:隔离|全新|不验证|不会验证)", "isolated smoke / live-stack boundary")
+    require_regex(failures, rel, text, r"setuid/setgid", "deb setuid/setgid verification")
+    require_regex(failures, rel, text, r"run_macos", "manual macOS CI trigger")
+    require_regex(failures, rel, text, r"platform=all\|macos", "release workflow macOS trigger")
+
+    require_regex(failures, rel, text, r"mock[^\n]*(?:仅用于开发|开发/验收|不是生产|非生产)", "mock dev-only boundary")
+    require_regex(failures, rel, text, r"4a[^\n]*完整路径", "4a complete production contraction path")
+    require_regex(failures, rel, text, r"4a[^\n]*不要再执行 4b/4c", "after 4a do not run 4b/4c")
+    require_regex(failures, rel, text, r"4b\s*->\s*4c\s*替代\s*4a", "4b->4c replaces 4a")
+    require_regex(failures, rel, text, r"4c[^\n]*仅在 4b fixture 后执行", "4c only after 4b fixture")
+    require_regex(failures, rel, text, r"性能[^\n]*(?:未达到|NOT met)|未达到[^\n]*基线", "performance baseline not met")
+    require_regex(failures, rel, text, r"(?:全量|full)\s*profile[^\n]*(?:待|pending|not run|未运行)", "full profile pending")
+    require_regex(failures, rel, text, r"真实目标机\s*sshd[^\n]*(?:未执行|not executed)", "manual target-sshd gate not executed")
+    require_regex(failures, rel, text, r"BreakGlass[^\n]*(?:未执行|not executed)", "manual BreakGlass gate not executed")
+    require_regex(failures, rel, text, r"KMS/HSM[^\n]*(?:operator|运营|后续|follow-up)", "production KMS/HSM auto-swap follow-up")
+    require_regex(failures, rel, text, r"macOS[^\n]*(?:deferred|延后|manual|手动)", "macOS deferred/manual")
+    require_regex(failures, rel, text, r"(?:不声称|not claimed)[^\n]*(?:自动回滚|automatic rollback)", "no automatic rollback claim")
+
+
+FORBIDDEN_SCOPE_NAMES = {
+    "Dockerfile",
+    "compose.yaml",
+    "compose.yml",
+    "installer",
+    "systemd",
+    "deploy",
+    "packaging",
+    "cmd",
+}
+FORBIDDEN_SCOPE_SUFFIXES = (
+    ".service",
+    ".socket",
+    ".timer",
+    ".path",
+    ".iss",
+    ".deb",
+    ".rpm",
+    ".msi",
+    ".dmg",
+    ".exe",
+    ".key",
+    ".pem",
+    ".p12",
+    ".pfx",
+    ".jks",
+)
+
+
+GENERATED_SCOPE_DIRS = {
+    ".git",
+    "__pycache__",
+    ".generated",
+    ".venv",
+    ".pytest_cache",
+    ".mypy_cache",
+}
+GENERATED_SCOPE_SUFFIXES = (".pyc", ".pyo")
+
+
+def check_repo_scope(root: Path, failures: list[str]) -> None:
+    """The contract repository is docs/schema/models only, never deployable code.
+
+    Existing allowed areas are api/, schemas/, models/go/ (frozen wire models),
+    docs/, specs/, scripts/ (doc/validation helpers only) and root metadata.
+    Ignored/generated Python caches and binary artifacts (for example a .pyc
+    produced by agent-test.sh) are skipped so their embedded fixture literals
+    do not masquerade as repository key material.
+    """
+    for path in sorted(root.rglob("*")):
+        if not path.is_file():
+            continue
+        rel_path = path.relative_to(root)
+        rel_parts = rel_path.parts
+        if any(part in GENERATED_SCOPE_DIRS for part in rel_parts[:-1]):
+            continue
+        if path.suffix.lower() in GENERATED_SCOPE_SUFFIXES:
+            continue
+        rel = rel_path.as_posix()
+        if path.name in FORBIDDEN_SCOPE_NAMES or rel.split("/", 1)[0] in FORBIDDEN_SCOPE_NAMES:
+            fail(failures, f"contract repository must contain no deployable code/assets: {rel}")
+            continue
+        if path.name.startswith("Dockerfile"):
+            fail(failures, f"contract repository must contain no deployable code/assets: {rel}")
+            continue
+        if path.name.lower().endswith(FORBIDDEN_SCOPE_SUFFIXES):
+            fail(failures, f"contract repository must contain no deployable code/assets: {rel}")
+            continue
+        if path.suffix.lower() in (".key", ".pem", ".p12", ".pfx"):
+            fail(failures, f"contract repository must contain no deployable code/assets: {rel}")
+            continue
+        # Private key material is never allowed anywhere in the contract repo.
+        try:
+            if path.stat().st_size <= 1024 * 1024:
+                raw = path.read_bytes()
+                # Binary artifacts (compiled files, archives, local build output)
+                # are not tracked documentation/source; do not regex-scan them.
+                if b"\x00" in raw:
+                    continue
+                data = raw.decode("utf-8", errors="ignore")
+                if re.search(
+                    r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s*\n[A-Za-z0-9+/=]{16,}",
+                    data,
+                ):
+                    fail(failures, f"contract repository must contain no private key material: {rel}")
+        except OSError:
+            continue
+
+
 def validate(root: Path = ROOT) -> list[str]:
     failures: list[str] = []
     texts: dict[str, str | None] = {}
@@ -751,6 +940,9 @@ def validate(root: Path = ROOT) -> list[str]:
     release_text = texts.get("docs/release-and-deployment.md")
     if release_text:
         check_release_doc(release_text, failures)
+    zero_text = texts.get("docs/zero-to-deploy.md")
+    if zero_text:
+        check_zero_to_deploy_doc(zero_text, failures)
 
     for rel, targets in INDEX_LINKS.items():
         text = texts.get(rel)
@@ -761,6 +953,7 @@ def validate(root: Path = ROOT) -> list[str]:
 
     failures.extend(check_wire_baseline(root))
     check_emergency_ca_wording(root, failures)
+    check_repo_scope(root, failures)
     return failures
 
 
