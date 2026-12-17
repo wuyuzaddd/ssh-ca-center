@@ -113,6 +113,20 @@ class CheckDocsBaselineTest(unittest.TestCase):
         secret.write_text("-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n", encoding="utf-8")
         self.assert_failure_mentions(self.run_gate(), "contract repository", "certs/server.key")
 
+    def test_zero_to_deploy_guide_rejects_placeholder_commands(self) -> None:
+        guide = self.repo / "docs/zero-to-deploy.md"
+        guide.write_text(
+            guide.read_text(encoding="utf-8") + "\ndocker compose -p <project> up\n",
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "placeholder")
+
+    def test_zero_to_deploy_guide_requires_concrete_commands(self) -> None:
+        guide = self.repo / "docs/zero-to-deploy.md"
+        text = guide.read_text(encoding="utf-8").replace("ca-admin key deprecate", "ca-admin")
+        guide.write_text(text, encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "ca-admin key deprecate")
+
     def test_zero_to_deploy_guide_links_must_resolve(self) -> None:
         guide = self.repo / "docs/zero-to-deploy.md"
         guide.write_text(

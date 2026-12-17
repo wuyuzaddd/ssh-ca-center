@@ -773,8 +773,29 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
         "BreakGlass",
         "真实目标机 sshd",
         "KMS/HSM",
+        "ca-dev-init",
+        "ca-init",
+        "token-hmac-secret",
+        "ca-admin key add",
+        "ca-admin key deprecate",
+        "ca-admin key revoke",
+        "TrustedUserCAKeys",
+        "RevokedKeys",
+        "/usr/lib/tmpfiles.d/ssh-ca.conf",
+        "/etc/pam.d/ssh-ca",
+        "/run/secrets",
+        "/usr/share/doc/ssh-ca/config.example.json",
+        "/usr/share/doc/ssh-ca/ssh-ca.env.example",
+        "previous-schema fixture",
+        "ssh-ca_1.0.0_amd64.deb",
     ):
         require_identifier(failures, rel, text, ident)
+    if "<project>" in text or "/etc/ssh-ca/..." in text:
+        fail(failures, f"{rel}: document must not contain literal placeholder commands")
+    require_regex(failures, rel, text, r"独立[^\n]*(?:隔离|全新|不验证|不会验证)", "isolated smoke / live-stack boundary")
+    require_regex(failures, rel, text, r"setuid/setgid", "deb setuid/setgid verification")
+    require_regex(failures, rel, text, r"run_macos", "manual macOS CI trigger")
+    require_regex(failures, rel, text, r"platform=all\|macos", "release workflow macOS trigger")
 
     require_regex(failures, rel, text, r"mock[^\n]*(?:仅用于开发|开发/验收|不是生产|非生产)", "mock dev-only boundary")
     require_regex(failures, rel, text, r"性能[^\n]*(?:未达到|NOT met)|未达到[^\n]*基线", "performance baseline not met")
