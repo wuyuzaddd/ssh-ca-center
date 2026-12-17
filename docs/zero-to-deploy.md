@@ -504,16 +504,20 @@ docker compose -p "$PROJECT" -f compose.yaml run --rm --no-deps -T ca \
 # 收缩后再次执行 5.4 更新 Target 信任并验证旧 key 证书失效、新 key 正常。
 ```
 
-上面 4a 是正常生产收缩路径（真实等待约 3700s）。若仅在**本地 dev/compose
-演练**中不想真实等待，可使用下面的确定性 aging fixture（与 T151 自动测试
-相同，只改本地 dev 库）：它仅允许用于 dev/compose，禁止对生产库执行，且
-不要与 `--emergency` 混用。生产真实紧急情况才显式加 `--emergency` 提前
-撤销 DEPRECATED key（审计记录 `emergency=true`，不替代正常 grace 收敛）。
+上面 4a 是正常生产收缩的**完整路径**（查询 -> 等待 -> 单次 revoke，真实等待约
+3700s）；4a 执行完即完成收缩，不要再执行 4b/4c。若仅在**本地 dev/compose
+演练**中不想真实等待，则跳过 4a，改为依次执行 4b（确定性 aging fixture，
+与 T151 自动测试相同，只改本地 dev 库）与 4c（单次 revoke）；4b -> 4c 替代
+4a，两条路径二选一，不可都执行（重复 revoke 会被状态机以
+`ErrCAKeyStateTransition` 拒绝）。该 fixture 仅允许用于 dev/compose，禁止
+对生产库执行，且不要与 `--emergency` 混用。生产真实紧急情况才显式加
+`--emergency` 提前撤销 DEPRECATED key（审计记录 `emergency=true`，不替代
+正常 grace 收敛）。
 
 ```bash
-# 4b) 仅限本地 dev/compose 演练的确定性 fixture：把旧 key 的
-#     grace_period_ends_at 置为 1 秒前，避免真实等待；返回 compose-dev-ca
-#     才算成功。随后执行 4c 收缩。
+# 4b) 仅限本地 dev/compose 演练的确定性 fixture（替代 4a，不要在 4a 后
+#     执行）：把旧 key 的 grace_period_ends_at 置为 1 秒前，避免真实等待；
+#     返回 compose-dev-ca 才算成功。随后执行 4c 完成收缩。
 AGED="$(docker compose -p "$PROJECT" -f compose.yaml exec -T postgres sh -c \
   'export PGPASSWORD="$(cat /run/sshca-postgres/postgres-password)";
    psql -U sshca -d sshca -v ON_ERROR_STOP=1 -tAc "WITH aged AS (
@@ -522,8 +526,8 @@ AGED="$(docker compose -p "$PROJECT" -f compose.yaml exec -T postgres sh -c \
    ) SELECT key_id FROM aged"')"
 test "$AGED" = "compose-dev-ca" || { echo "aging fixture failed: $AGED" >&2; false; }
 
-# 4c) 收缩（4a 等待到期后，或本地 dev 演练的 4b fixture 后执行；两条路径
-#     不要混用）：
+# 4c) 本地 dev 演练收缩（仅在 4b fixture 后执行；与 4a 二选一，不可重复
+#     revoke）：
 docker compose -p "$PROJECT" -f compose.yaml run --rm --no-deps -T ca \
   ca-admin key revoke --key-id compose-dev-ca \
     --reason "rotation complete" --actor zero-to-deploy

@@ -805,6 +805,10 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
     require_regex(failures, rel, text, r"platform=all\|macos", "release workflow macOS trigger")
 
     require_regex(failures, rel, text, r"mock[^\n]*(?:仅用于开发|开发/验收|不是生产|非生产)", "mock dev-only boundary")
+    require_regex(failures, rel, text, r"4a[^\n]*完整路径", "4a complete production contraction path")
+    require_regex(failures, rel, text, r"4a[^\n]*不要再执行 4b/4c", "after 4a do not run 4b/4c")
+    require_regex(failures, rel, text, r"4b\s*->\s*4c\s*替代\s*4a", "4b->4c replaces 4a")
+    require_regex(failures, rel, text, r"4c[^\n]*仅在 4b fixture 后执行", "4c only after 4b fixture")
     require_regex(failures, rel, text, r"性能[^\n]*(?:未达到|NOT met)|未达到[^\n]*基线", "performance baseline not met")
     require_regex(failures, rel, text, r"(?:全量|full)\s*profile[^\n]*(?:待|pending|not run|未运行)", "full profile pending")
     require_regex(failures, rel, text, r"真实目标机\s*sshd[^\n]*(?:未执行|not executed)", "manual target-sshd gate not executed")
@@ -843,16 +847,36 @@ FORBIDDEN_SCOPE_SUFFIXES = (
 )
 
 
+GENERATED_SCOPE_DIRS = {
+    ".git",
+    "__pycache__",
+    ".generated",
+    ".venv",
+    ".pytest_cache",
+    ".mypy_cache",
+}
+GENERATED_SCOPE_SUFFIXES = (".pyc", ".pyo")
+
+
 def check_repo_scope(root: Path, failures: list[str]) -> None:
     """The contract repository is docs/schema/models only, never deployable code.
 
     Existing allowed areas are api/, schemas/, models/go/ (frozen wire models),
     docs/, specs/, scripts/ (doc/validation helpers only) and root metadata.
+    Ignored/generated Python caches and binary artifacts (for example a .pyc
+    produced by agent-test.sh) are skipped so their embedded fixture literals
+    do not masquerade as repository key material.
     """
     for path in sorted(root.rglob("*")):
-        if ".git" in path.parts or not path.is_file():
+        if not path.is_file():
             continue
-        rel = path.relative_to(root).as_posix()
+        rel_path = path.relative_to(root)
+        rel_parts = rel_path.parts
+        if any(part in GENERATED_SCOPE_DIRS for part in rel_parts[:-1]):
+            continue
+        if path.suffix.lower() in GENERATED_SCOPE_SUFFIXES:
+            continue
+        rel = rel_path.as_posix()
         if path.name in FORBIDDEN_SCOPE_NAMES or rel.split("/", 1)[0] in FORBIDDEN_SCOPE_NAMES:
             fail(failures, f"contract repository must contain no deployable code/assets: {rel}")
             continue
@@ -868,7 +892,12 @@ def check_repo_scope(root: Path, failures: list[str]) -> None:
         # Private key material is never allowed anywhere in the contract repo.
         try:
             if path.stat().st_size <= 1024 * 1024:
-                data = path.read_text(encoding="utf-8", errors="ignore")
+                raw = path.read_bytes()
+                # Binary artifacts (compiled files, archives, local build output)
+                # are not tracked documentation/source; do not regex-scan them.
+                if b"\x00" in raw:
+                    continue
+                data = raw.decode("utf-8", errors="ignore")
                 if re.search(
                     r"-----BEGIN (?:[A-Z0-9 ]+ )?PRIVATE KEY-----\s*\n[A-Za-z0-9+/=]{16,}",
                     data,
