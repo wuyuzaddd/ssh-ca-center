@@ -21,6 +21,7 @@
 | 文档 | 内容 |
 |---|---|
 | [release-and-deployment.md](release-and-deployment.md) | 版本术语、跨组件文档/部署资产职责、参考拓扑、运维边界、发布/升级回滚/CI/人工验收门禁 |
+| [zero-to-deploy.md](zero-to-deploy.md) | T155 跨组件零起点部署/配置/注册/升级回滚/排障清理指南、已知缺口与未执行人工门禁（链接到 CA/Linux/Windows 仓库文档） |
 | [security-baseline.md](security-baseline.md) | mTLS/enrollment 例外、admin/device/approver token 最少 claims/过期/重放、非浏览器无 CSRF、私钥不落盘、日志脱敏、fail-closed、内部运维端点、安全核对项 |
 | [security-checklist-evidence.md](security-checklist-evidence.md) | S13/T152 安全核对项 SEC-01–SEC-12 可复现证据、自动化测试/CI/compose 检查与客户端覆盖边界 |
 | [audit-chain-and-export.md](audit-chain-and-export.md) | `Record_Hash` 预像/RFC 8785、genesis、投影版本、purge anchor/head、WORM JSONL header/event + manifest/sidecar、批成员与 `rejected_event_ids` 重算、离线验证器预期 |

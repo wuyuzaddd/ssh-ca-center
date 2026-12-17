@@ -16,6 +16,7 @@
   - [安全基线与核对项](docs/security-baseline.md)
   - [性能与容量验收基线](docs/performance-baseline.md)
   - [跨组件发布、部署与升级基线](docs/release-and-deployment.md)
+- [跨组件零起点部署、升级与回滚指南（T155）](docs/zero-to-deploy.md)
 - Wire 契约事实源：[api/openapi.yaml](api/openapi.yaml)、[schemas/](schemas/)、[models/go/contracts.go](models/go/contracts.go)
 - Spec 与历史会话文档：[specs/README.md](specs/README.md) · 后续事项：[TODO.md](TODO.md)
 
@@ -28,7 +29,7 @@
 | `wuyuzaddd/ssh-ca-linux` | Linux GUI/daemon/headless、systemd units、安装包与升级/回滚文档 |
 | `wuyuzaddd/bwssh` | Windows GUI/Core、安装包与升级/回滚文档 |
 
-参考部署与职责边界、CI 门禁（Windows x64/arm64 与 Linux 必需；macOS deferred/manual 不声称绿）及人工验收门禁（真实目标机 sshd、真实 CA/客户端 BreakGlass 离线激活未执行时须明确记录）见 [docs/release-and-deployment.md](docs/release-and-deployment.md)。
+从干净主机出发的跨组件零起点部署、升级/回滚与清理步骤见 [docs/zero-to-deploy.md](docs/zero-to-deploy.md)；参考部署与职责边界、CI 门禁（Windows x64/arm64 与 Linux 必需；macOS deferred/manual 不声称绿）及人工验收门禁（真实目标机 sshd、真实 CA/客户端 BreakGlass 离线激活未执行时须明确记录）见 [docs/release-and-deployment.md](docs/release-and-deployment.md)。
 
 ## 本地校验
 

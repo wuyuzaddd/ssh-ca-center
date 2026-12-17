@@ -85,6 +85,50 @@ class CheckDocsBaselineTest(unittest.TestCase):
         (self.repo / "schemas/local-grant.schema.json").unlink()
         self.assert_failure_mentions(self.run_gate(), "missing file", "schemas/local-grant.schema.json")
 
+    def test_missing_zero_to_deploy_guide_fails(self) -> None:
+        (self.repo / "docs/zero-to-deploy.md").unlink()
+        self.assert_failure_mentions(self.run_gate(), "docs/zero-to-deploy.md")
+
+    def test_zero_to_deploy_guide_requires_component_links_and_honesty(self) -> None:
+        guide = self.repo / "docs/zero-to-deploy.md"
+        guide.write_text("# zero\n\ncontract-v1.5.1\n", encoding="utf-8")
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "docs/zero-to-deploy.md",
+            "zero-to-deploy",
+        )
+
+    def test_deployable_code_in_contract_repo_fails(self) -> None:
+        for rel in ("compose.yaml", "Dockerfile", "systemd/ssh-ca.service", "cmd/ca/main.go", "installer/app.iss"):
+            path = self.repo / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("not allowed\n", encoding="utf-8")
+            result = self.run_gate()
+            self.assert_failure_mentions(result, "contract repository", rel)
+            path.unlink()
+
+    def test_committed_secret_material_in_contract_repo_fails(self) -> None:
+        secret = self.repo / "certs/server.key"
+        secret.parent.mkdir(parents=True, exist_ok=True)
+        secret.write_text("-----BEGIN PRIVATE KEY-----\nMIIEowIBAAKCAQEAtest\n", encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "contract repository", "certs/server.key")
+
+    def test_zero_to_deploy_guide_links_must_resolve(self) -> None:
+        guide = self.repo / "docs/zero-to-deploy.md"
+        guide.write_text(
+            guide.read_text(encoding="utf-8") + "\n[broken](missing-release-doc.md)\n",
+            encoding="utf-8",
+        )
+        result = subprocess.run(
+            [sys.executable, str(self.repo / "scripts/check_links.py")],
+            cwd=self.repo,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        self.assertNotEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+        self.assertIn("missing-release-doc.md", result.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()
