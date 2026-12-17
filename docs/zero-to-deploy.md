@@ -485,8 +485,45 @@ SSHCA_COMPOSE_OPENBAO_KEY_NAME=ca-next \
 # 重新等待 /healthz=ok、/readyz=ready，并重新执行 5.4 的 bundle/KRL 读取与
 # Target 信任更新（并行信任期旧+新公钥都应在 trusted_user_ca_keys 中）。
 
-# 4) 收缩：grace 到期前生产 grace gate 会拒绝 revoke（ErrCAKeyGraceActive；
-#    仅明确 --emergency 才可提前应急撤销），grace 到期后：
+# 4a) 正常收缩（生产必须走这里）：grace_period_ends_at 到期前 grace gate 会
+#     拒绝 revoke（ErrCAKeyGraceActive；仅明确 --emergency 才可提前应急撤销）。
+#     先查询旧 key 的 grace_period_ends_at（Unix 时间戳），等待到期后再撤销：
+GRACE_EPOCH="$(docker compose -p "$PROJECT" -f compose.yaml exec -T postgres sh -c \
+  'export PGPASSWORD="$(cat /run/sshca-postgres/postgres-password)";
+   psql -U sshca -d sshca -tAc "SELECT floor(extract(epoch from grace_period_ends_at))::bigint
+     FROM ca_keys WHERE key_id = '\''compose-dev-ca'\''"')"
+test -n "$GRACE_EPOCH" || { echo "compose-dev-ca has no grace_period_ends_at" >&2; false; }
+echo "compose-dev-ca grace ends at epoch $GRACE_EPOCH; now $(date -u +%s)"
+while [ "$(date -u +%s)" -lt "$GRACE_EPOCH" ]; do
+  echo "waiting $((GRACE_EPOCH - $(date -u +%s)))s for grace_period_ends_at..."
+  sleep 30
+done
+docker compose -p "$PROJECT" -f compose.yaml run --rm --no-deps -T ca \
+  ca-admin key revoke --key-id compose-dev-ca \
+    --reason "rotation complete" --actor zero-to-deploy
+# 收缩后再次执行 5.4 更新 Target 信任并验证旧 key 证书失效、新 key 正常。
+```
+
+上面 4a 是正常生产收缩路径（真实等待约 3700s）。若仅在**本地 dev/compose
+演练**中不想真实等待，可使用下面的确定性 aging fixture（与 T151 自动测试
+相同，只改本地 dev 库）：它仅允许用于 dev/compose，禁止对生产库执行，且
+不要与 `--emergency` 混用。生产真实紧急情况才显式加 `--emergency` 提前
+撤销 DEPRECATED key（审计记录 `emergency=true`，不替代正常 grace 收敛）。
+
+```bash
+# 4b) 仅限本地 dev/compose 演练的确定性 fixture：把旧 key 的
+#     grace_period_ends_at 置为 1 秒前，避免真实等待；返回 compose-dev-ca
+#     才算成功。随后执行 4c 收缩。
+AGED="$(docker compose -p "$PROJECT" -f compose.yaml exec -T postgres sh -c \
+  'export PGPASSWORD="$(cat /run/sshca-postgres/postgres-password)";
+   psql -U sshca -d sshca -v ON_ERROR_STOP=1 -tAc "WITH aged AS (
+     UPDATE ca_keys SET grace_period_ends_at = now() - interval '\''1 second'\''
+     WHERE key_id = '\''compose-dev-ca'\'' RETURNING key_id
+   ) SELECT key_id FROM aged"')"
+test "$AGED" = "compose-dev-ca" || { echo "aging fixture failed: $AGED" >&2; false; }
+
+# 4c) 收缩（4a 等待到期后，或本地 dev 演练的 4b fixture 后执行；两条路径
+#     不要混用）：
 docker compose -p "$PROJECT" -f compose.yaml run --rm --no-deps -T ca \
   ca-admin key revoke --key-id compose-dev-ca \
     --reason "rotation complete" --actor zero-to-deploy
@@ -526,9 +563,11 @@ Linux 部署与打包细节见
 
 ```bash
 packaging/build-deb.sh 1.0.0
-sudo apt-get install -y ./dist/ssh-ca_1.0.0_amd64.deb   # 或 sudo dpkg -i dist/...deb
+sudo apt-get install -y ./dist/ssh-ca_1.0.0_amd64.deb
 
-# 包已安装 /usr/lib/tmpfiles.d/ssh-ca.conf 与 /usr/share/doc/ssh-ca/* 样例。
+# 包 postinst 已通过 /usr/lib/sysusers.d/ssh-ca.conf（systemd-sysusers）创建
+# ssh-ca 组/系统用户并执行 tmpfiles；下面显式校验并幂等重跑 tmpfiles。
+sudo id ssh-ca && sudo getent group ssh-ca
 sudo systemd-tmpfiles --create /usr/lib/tmpfiles.d/ssh-ca.conf
 sudo install -m 0644 /usr/share/doc/ssh-ca/config.example.json /etc/ssh-ca/config.json
 sudo install -m 0644 /usr/share/doc/ssh-ca/ssh-ca.env.example /etc/ssh-ca/ssh-ca.env
@@ -609,7 +648,9 @@ ssh-ca version && ssh-ca daemon status && sudo -u ssh-ca ssh-ca trust status
    smoke 脚本只在独立新栈运行，不验证这次升级。
    迁移向前幂等，启动前验证；不得删除或改写已发布审计链/entitlement/
    撤销状态。
-3. **Linux**：安装新 `.deb`（或原子 `install -m 0755` 新二进制），重跑
+3. **Linux**：用 `sudo apt-get install -y ./dist/ssh-ca_1.1.0_amd64.deb` 升级
+   新 `.deb`（替换为新构建的版本/路径；apt 解析依赖；或原子 `install -m 0755`
+   新二进制），重跑
    `systemd-tmpfiles --create /usr/lib/tmpfiles.d/ssh-ca.conf`，重装/校验
    units，`daemon-reload` 并重启服务/各用户 daemon；保留 `/etc/ssh-ca`、
    `/var/lib/ssh-ca/identity`、`/var/lib/ssh-ca/trust`、

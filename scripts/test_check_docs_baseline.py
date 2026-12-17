@@ -127,6 +127,22 @@ class CheckDocsBaselineTest(unittest.TestCase):
         guide.write_text(text, encoding="utf-8")
         self.assert_failure_mentions(self.run_gate(), "ca-admin key deprecate")
 
+    def test_zero_to_deploy_guide_requires_grace_and_package_account_steps(self) -> None:
+        guide = self.repo / "docs/zero-to-deploy.md"
+        base = guide.read_text(encoding="utf-8")
+        cases = [
+            ("UPDATE ca_keys SET grace_period_ends_at", "missing deterministic grace fixture"),
+            ("ErrCAKeyGraceActive", "missing grace gate explanation"),
+            ("/usr/lib/sysusers.d/ssh-ca.conf", "missing sysusers account creation"),
+            ("sudo id ssh-ca", "missing package account assertion"),
+        ]
+        for needle, label in cases:
+            with self.subTest(needle=needle):
+                self.assertIn(needle, base, msg=label)
+                guide.write_text(base.replace(needle, "removed-wording"), encoding="utf-8")
+                self.assert_failure_mentions(self.run_gate(), "docs/zero-to-deploy.md", needle)
+        guide.write_text(base, encoding="utf-8")
+
     def test_zero_to_deploy_guide_links_must_resolve(self) -> None:
         guide = self.repo / "docs/zero-to-deploy.md"
         guide.write_text(

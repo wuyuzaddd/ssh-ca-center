@@ -779,9 +779,16 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
         "ca-admin key add",
         "ca-admin key deprecate",
         "ca-admin key revoke",
+        "grace_period_ends_at",
+        "ErrCAKeyGraceActive",
+        "UPDATE ca_keys SET grace_period_ends_at",
+        "--emergency",
         "TrustedUserCAKeys",
         "RevokedKeys",
         "/usr/lib/tmpfiles.d/ssh-ca.conf",
+        "/usr/lib/sysusers.d/ssh-ca.conf",
+        "systemd-sysusers",
+        "sudo id ssh-ca",
         "/etc/pam.d/ssh-ca",
         "/run/secrets",
         "/usr/share/doc/ssh-ca/config.example.json",
@@ -790,7 +797,7 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
         "ssh-ca_1.0.0_amd64.deb",
     ):
         require_identifier(failures, rel, text, ident)
-    if "<project>" in text or "/etc/ssh-ca/..." in text:
+    if "<project>" in text or "/etc/ssh-ca/..." in text or "<new-version>" in text:
         fail(failures, f"{rel}: document must not contain literal placeholder commands")
     require_regex(failures, rel, text, r"独立[^\n]*(?:隔离|全新|不验证|不会验证)", "isolated smoke / live-stack boundary")
     require_regex(failures, rel, text, r"setuid/setgid", "deb setuid/setgid verification")
