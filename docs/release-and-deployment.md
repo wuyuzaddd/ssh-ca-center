@@ -1,12 +1,12 @@
 # 跨组件发布、部署与升级基线
 
-> 交叉引用：Spec https://github.com/wuyuzaddd/ssh-ca-center/issues/163、Epic https://github.com/wuyuzaddd/ssh-ca-center/issues/164、T146 https://github.com/wuyuzaddd/ssh-ca-center/issues/165。
+> 交叉引用：Spec https://github.com/wuyuzaddd/ssh-ca-center/issues/163、Epic https://github.com/wuyuzaddd/ssh-ca-center/issues/164、T146 https://github.com/wuyuzaddd/ssh-ca-center/issues/165、T158 https://github.com/wuyuzaddd/ssh-ca-center/issues/178。
 
 ## 1. 版本术语与发布基线
 
-版本术语、产品/wire/docs 对应关系与数据版本以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为唯一事实源，本节不再复制版本表。发布流程中的 tag 规则以 [`CONTRACT-VERSION.md`](CONTRACT-VERSION.md) §3 与本节为准：`contract-v1.5.1` 是 **docs-only** 发布 tag，wire 内容与 `contract-v1.5.0` 一致。
+版本术语、产品/wire/docs 对应关系与数据版本以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为唯一事实源，本节不再复制版本表。发布流程中的 tag 规则以 [`CONTRACT-VERSION.md`](CONTRACT-VERSION.md) §3 与本节为准：`contract-v1.5.2` 是 **docs-only** 发布 tag（分阶段性能基线修订），wire 内容与 `contract-v1.5.0` 一致。
 
-`contract-v1.5.1` 的文档内容见：[`CONTRACT-VERSION.md`](CONTRACT-VERSION.md)、[`audit-chain-and-export.md`](audit-chain-and-export.md)、[`security-baseline.md`](security-baseline.md)、[`performance-baseline.md`](performance-baseline.md)。
+`contract-v1.5.2` 的文档内容见：[`CONTRACT-VERSION.md`](CONTRACT-VERSION.md)、[`audit-chain-and-export.md`](audit-chain-and-export.md)、[`security-baseline.md`](security-baseline.md)、[`performance-baseline.md`](performance-baseline.md)（S0–S4 阶段阶梯，当前验收目标 S2 50,000 设备）。
 
 ## 2. 文档与部署资产职责
 
@@ -42,20 +42,20 @@
 
 1. 在契约分支通过 `scripts/agent-test.sh`（`validate_contract.py`、`check_links.py`、`check_docs_baseline.py`、`test_check_docs_baseline.py`、脚本语法、Go `gofmt`/`vet`/`test`）。
 2. 确认冻结 wire 文件（`api/openapi.yaml`、`schemas/*.schema.json` 及 `schemas/examples/`、`models/go/contracts.go`）相对 `contract-v1.5.0` 字节一致（`check_docs_baseline.py` 内嵌 `contract-v1.5.0` SHA-256 清单会拒绝任何改动/增删）；`validate_contract.py` 的样例/反例/OpenAPI 校验结果不变。
-3. 合并后（PR merge 完成）在合并提交上创建 annotated tag **`contract-v1.5.1`**（docs-only），记录 commit SHA；**不得在功能分支/未合并提交上创建或移动该 tag**。下游 pin/契约副本/golden 同步由 S13 T149 完成。
-4. 下游仓库 CI pin 与契约副本必须同步到 `contract-v1.5.1`，并通过 `scripts/check_downstream_sync.py`；客户端 DTO 无变化，不得因 docs-only 版本引入字段变化。
+3. 合并后（PR merge 完成）在合并提交上创建 annotated tag **`contract-v1.5.2`**（docs-only），记录 commit SHA；**不得在功能分支/未合并提交上创建或移动该 tag**。下游 pin/契约副本/golden 同步由 S13 T159（wuyuzaddd/ssh-ca-center#179）完成。
+4. 下游仓库 CI pin 与契约副本必须同步到 `contract-v1.5.2`，并通过 `scripts/check_downstream_sync.py`；客户端 DTO 无变化，不得因 docs-only 版本引入字段变化。
 
 ### 4.2 部署、升级与回滚
 
 - **零起点部署**：跨组件端到端步骤、命令与清理见 [`zero-to-deploy.md`](zero-to-deploy.md)（并链接 CA/Linux/Windows 各自文档）；按 CA/Linux/Windows 组件文档从空环境部署（compose 支持清理重跑）；不得依赖未文档化的手工步骤。README/配置样例/systemd units/安装包必须与发布 commit/tag 对应。
 - **升级**：版本升级保留 Postgres 状态与审计链不可变语义；迁移可重复/幂等并在启动前验证；过期/撤销/权限变化按 fail-closed 语义生效。
 - **回滚**：必须可回滚到上一版本且不丢失审计/状态（不得删除或改写已发布审计链/entitlement/撤销状态）；回滚 smoke 必须验证 API 与数据仍可用，审计链可继续验证。具体命令与限制由 CA/Linux/Windows 仓库文档给出并测试。
-- **安全与数据**：不提交 secrets、私钥、token、DB dump、`.env`；NAS 仅存 WORM 导出/报告/日志，凭据放仓库外 0600 文件；本地测试遵守 CPU 预算 wrapper（`scripts/agent-test.sh`，CI 不设置人工 CPU 限制；bwssh 本地默认拒绝 `dotnet`，除非显式受限放行）。
+- **安全与数据**：不提交 secrets、私钥、token、DB dump、`.env`；当前验收环境**不使用 NAS**，本地测试数据/证据写入 `/data/sshca-loadtest/{work,evidence}`（不得使用 `/var/tmp` 或 `/mnt/sshca-nas`），凭据放仓库外 0600 文件；本地测试遵守 CPU 预算 wrapper（`scripts/agent-test.sh`，CI 不设置人工 CPU 限制；bwssh 本地默认拒绝 `dotnet`，除非显式受限放行）。
 
 ### 4.3 CI 与人工验收门禁
 
 - **必需 CI**：Windows x64/arm64 与 Linux CI 必须通过；macOS CI 继续 deferred/manual（`run_macos` 默认 false），**不得声称 macOS 绿**。契约仓库 CI 运行 schema/OpenAPI 校验、链接检查、文档基线与 Go 检查。
-- **PR CI 压测**：仅跑 `docs/performance-baseline.md` 的轻量 smoke；普通 CI 跑 20 万设备规模 + 中等负载 + 完整性断言；发布前必须跑全量 profile 并留存报告（NAS 证据）。性能敏感变更需重跑基线并登记。
+- **PR CI 压测**：仅跑 `docs/performance-baseline.md` 的轻量 smoke；普通 CI 跑 CI 规模 profile（50,000 设备、250 req/s、1,250 audit events/s、batch 500、完整性断言，CI 存储预算 PG ≤2 GiB/temp ≤0.5 GiB）；发布前/当前目标验收必须跑阶段目标 **S2**（50,000 设备、1,000 req/s、5,000 audit events/s、3 轮均须通过）并保存 `/data/sshca-loadtest/evidence` 下阶段报告与偏差（不使用 NAS）；S3 100,000 仅在 S2 顺利通过且用户确认后启用，S4 200,000 legacy 为非阻断 stretch，未运行不得声称通过；阶段报告/调整规则见 `docs/performance-baseline.md` §5–§6，不得自行下调阈值。性能敏感变更需重跑基线并登记。
 - **E2E 覆盖边界**：compose 参考环境覆盖 DIRECT、Via Transport Hop、App Context 降级（`UNAVAILABLE`/`unknown`）、双人审批、Single-Device Mode、设备撤销、KRL、CA 公钥四阶段轮换/回滚；无法在 Linux compose 运行的平台真实客户端路径由对应平台 CI 的真实 mTLS/客户端测试覆盖，并在发布记录说明边界。
 - **人工验收门禁（独立记录，不得用 CI 结果替代）**：
   - 真实目标机 sshd 端到端验收；

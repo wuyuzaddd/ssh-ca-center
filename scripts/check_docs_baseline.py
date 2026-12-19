@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Validate the docs-only contract-v1.5.1 release baseline and normative docs.
+"""Validate the docs-only contract-v1.5.2 release baseline and normative docs.
 
 This gate complements validate_contract.py / check_links.py. It checks:
   1. docs/CONTRACT-VERSION.md §1 declares the canonical version table
-     (docs-only tag contract-v1.5.1, wire baseline contract-v1.5.0, product
+     (docs-only tag contract-v1.5.2, wire baseline contract-v1.5.0, product
      baseline v1.0.0, OpenAPI 1.5.0) and indexes point to that canonical table;
   2. wire files (api/openapi.yaml, every file under schemas/ including
      examples/, and models/go/contracts.go) are byte-identical to the
@@ -11,9 +11,12 @@ This gate complements validate_contract.py / check_links.py. It checks:
      history needed, so it is robust in shallow CI checkouts);
   3. the cross-component normative docs contain the required structured
      sections, tables and identifiers for audit chain/export, security,
-     performance and release/deployment;
-  4. the deprecated "S12 as v1.1" ambiguity is not reintroduced, and v1.1 is
-     explicitly a product milestone rather than a contract version.
+     performance (S0–S4 staged ladder, current S2 target, explicit mixed-load
+     arithmetic, local ZFS /data no-NAS environment, normative stage report /
+     escalation rules) and release/deployment;
+  4. the deprecated "S12 as v1.1" ambiguity is not reintroduced, v1.1 is
+     explicitly a product milestone rather than a contract version, and active
+     docs do not point at the stale docs-only contract-v1.5.1 baseline.
 """
 
 from __future__ import annotations
@@ -26,6 +29,24 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 WIRE_BASELINE_TAG = "contract-v1.5.0"
+CURRENT_DOCS_TAG = "contract-v1.5.2"
+STALE_DOCS_TAG = "contract-v1.5.1"
+
+# Current-facing docs that must not keep referencing the stale docs-only tag.
+# CONTRACT-VERSION.md §6, AGENTS.md and TODO.md retain historical entries that
+# mention earlier tags, so they are intentionally excluded from this scan.
+ACTIVE_VERSION_DOCS = [
+    "README.md",
+    "docs/README.md",
+    "docs/performance-baseline.md",
+    "docs/release-and-deployment.md",
+    "docs/zero-to-deploy.md",
+    "docs/security-baseline.md",
+    "docs/security-checklist-evidence.md",
+    "docs/audit-chain-and-export.md",
+    "docs/architecture.md",
+    "specs/000-project-overall.md",
+]
 
 # SHA-256 of every wire file at contract-v1.5.0. Generated from
 # `git ls-tree -r --name-only contract-v1.5.0` for api/openapi.yaml,
@@ -308,7 +329,7 @@ def check_canonical_baseline(contract_text: str, failures: list[str]) -> None:
         fail(failures, f"{rel}: missing canonical version table (项目/值)")
         return
     expected_rows = [
-        (r"契约 tag.*文档发布", r"contract-v1\.5\.1", "contract-v1.5.1"),
+        (r"契约 tag.*文档发布", r"contract-v1\.5\.2", "contract-v1.5.2"),
         (r"契约 tag.*文档发布", r"docs-only", "docs-only tag marker"),
         (r"wire\s*契约基线", r"contract-v1\.5\.0", "wire baseline contract-v1.5.0"),
         (r"产品发布基线", r"v1\.0\.0", "product baseline v1.0.0"),
@@ -343,9 +364,41 @@ def check_canonical_baseline(contract_text: str, failures: list[str]) -> None:
         "v1.1 is not a contract version",
     )
 
+    v152_body = section_body(contract_text, r"^v1\.5\.2（docs-only）$")
+    if v152_body is None:
+        fail(failures, f"{rel}: missing ### v1.5.2（docs-only） change summary")
+    else:
+        for ident in (
+            "api/openapi.yaml",
+            "schemas/*.schema.json",
+            "models/go/contracts.go",
+            "schemas/examples/",
+        ):
+            require_identifier(failures, rel, v152_body, ident)
+        for pattern, label in [
+            (r"contract-v1\.5\.0", "v1.5.2 wire baseline contract-v1.5.0"),
+            (r"2026-12-19", "v1.5.2 approval date 2026-12-19"),
+            (r"wuyuzaddd/ssh-ca-center#178|T158", "v1.5.2 authorization ticket"),
+            (r"S0", "v1.5.2 stage S0"),
+            (r"S1", "v1.5.2 stage S1"),
+            (r"S2", "v1.5.2 stage S2"),
+            (r"S3", "v1.5.2 stage S3"),
+            (r"S4", "v1.5.2 stage S4"),
+            (r"50,000", "v1.5.2 current 50,000-device target"),
+            (r"100,000", "v1.5.2 gated 100,000 stage"),
+            (r"200,000", "v1.5.2 legacy 200,000 stretch"),
+            (r"非阻断", "v1.5.2 non-blocking S4"),
+            (r"ZFS", "v1.5.2 ZFS environment rule"),
+            (r"/data/sshca-loadtest", "v1.5.2 /data evidence paths"),
+            (r"不使用\s*NAS", "v1.5.2 no NAS rule"),
+            (r"阶段报告", "v1.5.2 stage report rule"),
+            (r"阈值", "v1.5.2 threshold rule"),
+        ]:
+            require_regex(failures, rel, v152_body, pattern, label)
+
     v151_body = section_body(contract_text, r"^v1\.5\.1（docs-only）$")
     if v151_body is None:
-        fail(failures, f"{rel}: missing ### v1.5.1（docs-only） change summary")
+        fail(failures, f"{rel}: missing historical ### v1.5.1（docs-only） change summary")
     else:
         for ident in (
             "api/openapi.yaml",
@@ -478,131 +531,355 @@ def check_security_doc(text: str, failures: list[str]) -> None:
 def check_performance_doc(text: str, failures: list[str]) -> None:
     rel = "docs/performance-baseline.md"
     for pattern, label in [
-        (r"数据规模", "data scale section"),
+        (r"数据规模", "data scale/stage ladder section"),
         (r"参考部署环境", "reference environment section"),
         (r"固定负载 profile", "fixed load profile section"),
         (r"测量方法", "measurement method section"),
         (r"通过 / 失败阈值", "pass/fail thresholds section"),
+        (r"阶段报告", "stage report/escalation rules section"),
         (r"复跑触发条件", "rerun trigger section"),
     ]:
         if not has_heading(text, pattern):
             fail(failures, f"{rel}: missing section heading: {label}")
 
-    scale = section_body(text, r"数据规模")
-    if scale is not None:
-        for pattern, label in [
-            (r"200,000\s*个?已注册设备", "200,000 devices"),
-            (r"20,000\s*个?不同\s*Subject", "20,000 subjects"),
-            (r"10,000\s*个?\s*Target", "10,000 targets"),
-            (r"≤\s*500|batch\s*[≤<=]+\s*500", "audit batch <= 500"),
-        ]:
-            require_regex(failures, rel, scale, pattern, label)
+    require_regex(failures, rel, text, r"contract-v1\.5\.2", "docs-only contract-v1.5.2 baseline marker")
+    require_regex(failures, rel, text, r"contract-v1\.5\.0", "unchanged wire contract-v1.5.0 marker")
 
+    # S0–S4 fixed stage ladder table.
+    ladder = find_table(text, ("阶段", "定位/门禁", "已注册设备"))
+    if ladder is None:
+        fail(failures, f"{rel}: missing S0–S4 stage ladder table")
+    else:
+        common_s2 = {
+            "batch": r"^500$",
+            "post": r"^10$",
+            "interactive": r"^990$",
+            "rates": r"^300\s*/\s*300\s*/\s*150\s*/\s*100\s*/\s*100\s*/\s*40$",
+            "warmup": r"^60\s*s$",
+            "measure": r"^300\s*s$",
+            "rounds": r"^3$",
+        }
+        expected_stages: dict[str, dict[str, str]] = {
+            "S0": {
+                "role": r"起步|回归",
+                "devices": r"^5,000$",
+                "subjects": r"≥\s*500$",
+                "targets": r"≥\s*250$",
+                "http": r"^250$",
+                "events": r"^1,250$",
+                "batch": r"^500$",
+                "post": r"^2\.5$",
+                "interactive": r"^247\.5$",
+                "rates": r"^75\s*/\s*75\s*/\s*37\.5\s*/\s*25\s*/\s*25\s*/\s*10$",
+                "warmup": r"^30\s*s$",
+                "measure": r"^120\s*s$",
+                "rounds": r"^1$",
+            },
+            "S1": {
+                "role": r"中间",
+                "devices": r"^20,000$",
+                "subjects": r"≥\s*2,000$",
+                "targets": r"≥\s*1,000$",
+                "http": r"^500$",
+                "events": r"^2,500$",
+                "batch": r"^500$",
+                "post": r"^5$",
+                "interactive": r"^495$",
+                "rates": r"^150\s*/\s*150\s*/\s*75\s*/\s*50\s*/\s*50\s*/\s*20$",
+                "warmup": r"^30\s*s$",
+                "measure": r"^120\s*s$",
+                "rounds": r"^1$",
+            },
+            "S2": {
+                "role": r"当前.*目标",
+                "devices": r"^50,000$",
+                "subjects": r"≥\s*5,000$",
+                "targets": r"≥\s*2,500$",
+                "http": r"^1,000$",
+                "events": r"^5,000$",
+                **common_s2,
+            },
+            "S3": {
+                "role": r"S2.*用户.*确认",
+                "devices": r"^100,000$",
+                "subjects": r"≥\s*10,000$",
+                "targets": r"≥\s*5,000$",
+                "http": r"^1,000$",
+                "events": r"^5,000$",
+                **common_s2,
+            },
+            "S4": {
+                "role": r"非阻断|stretch",
+                "devices": r"^200,000$",
+                "subjects": r"≥\s*20,000$",
+                "targets": r"≥\s*10,000$",
+                "http": r"^1,000$",
+                "events": r"^5,000$",
+                **common_s2,
+            },
+        }
+        field_index = {
+            "role": 1,
+            "devices": 2,
+            "subjects": 3,
+            "targets": 4,
+            "http": 5,
+            "events": 6,
+            "batch": 7,
+            "post": 8,
+            "interactive": 9,
+            "rates": 10,
+            "warmup": 11,
+            "measure": 12,
+            "rounds": 13,
+        }
+        for stage, fields in expected_stages.items():
+            row = find_row(ladder, rf"^{stage}$")
+            if row is None:
+                fail(failures, f"{rel}: stage ladder missing row {stage}")
+                continue
+            if len(row) < 14:
+                fail(failures, f"{rel}: stage {stage} ladder row has {len(row)} cells, expected 14")
+                continue
+            for field, pattern in fields.items():
+                cell = plain(row[field_index[field]])
+                if not re.search(pattern, cell):
+                    fail(
+                        failures,
+                        f"{rel}: stage {stage} ladder {field} mismatch "
+                        f"(expected {pattern!r}, got {cell!r})",
+                    )
+
+    require_regex(
+        failures,
+        rel,
+        text,
+        r"当前[^\n]{0,20}(?:验收)?目标[^\n]{0,20}S2",
+        "current acceptance target S2 statement",
+    )
+    require_regex(
+        failures,
+        rel,
+        text,
+        r"S3[^\n]{0,160}S2[\s\S]{0,120}用户[^\n]{0,20}确认",
+        "S3 requires S2 smooth pass and user confirmation",
+    )
+    require_regex(failures, rel, text, r"S4[^\n]{0,160}非阻断", "S4 non-blocking stretch statement")
+
+    # Explicit mixed-workload arithmetic and derived endpoint rates.
+    require_regex(
+        failures,
+        rel,
+        text,
+        r"audit POST rate\s*=\s*audit_events_per_sec\s*/\s*batch_size",
+        "audit POST rate arithmetic",
+    )
+    require_regex(
+        failures,
+        rel,
+        text,
+        r"interactive 总 rate\s*=\s*总 HTTP rate\s*[−-]\s*audit POST rate",
+        "interactive total arithmetic",
+    )
+    require_regex(failures, rel, text, r"30:30:15:10:10:4", "relative endpoint weight split")
+    derived = find_table(text, ("阶段", "审计 POST req/s", "interactive 总 req/s"))
+    if derived is None:
+        fail(failures, f"{rel}: missing derived per-endpoint rate table")
+    else:
+        derived_specs = [
+            (r"^S0$", ["2.5", "247.5", "75", "75", "37.5", "25", "25", "10"]),
+            (r"^S1$", ["5", "495", "150", "150", "75", "50", "50", "20"]),
+            (r"^S2\s*/\s*S3\s*/\s*S4$", ["10", "990", "300", "300", "150", "100", "100", "40"]),
+        ]
+        for row_pattern, values in derived_specs:
+            row = find_row(derived, row_pattern)
+            if row is None:
+                fail(failures, f"{rel}: derived endpoint table missing row {row_pattern}")
+                continue
+            for index, expected in enumerate(values, start=1):
+                cell = plain(row[index]) if index < len(row) else ""
+                if not re.search(rf"^{re.escape(expected)}$", cell):
+                    fail(
+                        failures,
+                        f"{rel}: derived endpoint row {row_pattern} cell {index} "
+                        f"expected {expected!r}, got {cell!r}",
+                    )
+
+    mix = find_table(text, ("相对权重", "请求类型", "负载构造"))
+    if mix is None:
+        fail(failures, f"{rel}: missing mixed load endpoint table")
+    else:
+        endpoint_specs = [
+            ("30", "POST /v1/certificates"),
+            ("30", "GET /v1/certificates/{request_id}"),
+            ("15", "GET /v1/approvals/pending"),
+            ("10", "POST /v1/approvals/{request_id}/decision"),
+            ("10", "GET /v1/ca/public-keys"),
+            ("4", "GET /v1/revocations/krl"),
+        ]
+        actual_pairs: list[tuple[str, str]] = []
+        for row in mix[1:]:
+            if len(row) < 2:
+                continue
+            weight = plain(row[0])
+            endpoint = plain(row[1])
+            if re.fullmatch(r"\d+(?:\.\d+)?", weight):
+                actual_pairs.append((weight, endpoint))
+        if actual_pairs != endpoint_specs:
+            fail(
+                failures,
+                f"{rel}: mixed load endpoint rows/weights mismatch "
+                f"(expected {endpoint_specs}, got {actual_pairs})",
+            )
+        if "POST /v1/audit/events" not in text:
+            fail(failures, f"{rel}: missing audit batch endpoint POST /v1/audit/events")
+
+    # Reference environment, ZFS /data, no NAS rule, and storage budgets.
     env = section_body(text, r"参考部署环境")
-    if env is not None:
+    if env is None:
+        fail(failures, f"{rel}: missing reference environment section")
+    else:
         for pattern, label in [
-            (r"12\s*个逻辑核", "12 logical cores"),
+            (r"12\s*个逻辑核|12\s*vCPU", "12 logical cores / vCPU"),
             (r"8\s*GiB\s*RAM", "8 GiB RAM"),
             (r"无\s*swap", "no swap"),
+            (r"ZFS", "local ZFS storage"),
+            (r"/data/sshca-loadtest", "loadtest data directory under /data"),
+            (r"不使用\s*NAS", "no NAS rule"),
+            (r"不得使用[^\n]{0,30}/var/tmp", "forbid /var/tmp for test data"),
+            (r"不得使用[^\n]{0,50}/mnt/sshca-nas", "forbid /mnt/sshca-nas"),
+            (r"存储类型[^\n]{0,120}(?:容量|可用空间)", "storage type/capacity/free recording"),
+            (r"IO\s*探测|IO probe", "basic IO probe recording"),
+            (r"不得因[^\n]{0,20}ZFS[^\n]{0,20}放宽", "no threshold relaxation for ZFS"),
+            (r"ext4[^\n]{0,160}(?:可选|未来|不再|不阻断)", "legacy ext4 reference optional only"),
         ]:
             require_regex(failures, rel, env, pattern, label)
 
-    storage = find_table(text, ("执行环境", "本地盘"))
+    for bad_pattern, bad_label in [
+        (r"专用\s*SMB\s*NAS", "mandatory SMB NAS wording"),
+        (r"NAS\s*只存放", "mandatory NAS artifact storage wording"),
+        (r"(?:必须|必跑)[^\n]{0,25}(?:全量|full)\s*profile", "stale mandatory full-profile wording"),
+        (r"(?:全量|full)\s*profile[^\n]{0,25}(?:必跑|必须|不得)", "stale mandatory full-profile wording"),
+    ]:
+        if re.search(bad_pattern, text):
+            fail(failures, f"{rel}: forbidden stale wording: {bad_label}")
+
+    # Affirmative mandatory-NAS wording fails, but negated wording such as
+    # "不需要使用 NAS" / "不得要求使用 NAS" is compatible and must pass.
+    for match in re.finditer(
+        r"(?:必须|需要|要求)[^\n。；]{0,30}(?:使用|依赖|写入|存放|归档)[^\n。；]{0,20}NAS",
+        text,
+    ):
+        prefix = text[max(0, match.start() - 8) : match.start()]
+        if re.search(r"(?:不|不得|禁止|无需|不需|非|无)\S{0,3}$", prefix):
+            continue
+        fail(failures, f"{rel}: forbidden stale wording: mandatory NAS requirement")
+
+    # Reject prose that still makes 200,000 devices a blocking release gate;
+    # explicitly non-blocking/legacy wording is allowed.
+    for match in re.finditer(
+        r"(?:200,000|200000|20\s*万)[^\n。；]{0,30}(?:必须|需要|要求|阻断|必跑|强制|门槛)",
+        text,
+    ):
+        snippet = match.group(0)
+        prefix = text[max(0, match.start() - 12) : match.start()]
+        if re.search(r"(?:不|不得|不要求|不需要|并非|不是|无需|无|未|禁止)[^\n。；]{0,6}$", prefix):
+            continue
+        if any(
+            neg in snippet
+            for neg in (
+                "非阻断", "不阻断", "不得", "不再", "无需", "不自动", "不作为",
+                "不是", "不要求", "并非",
+            )
+        ):
+            continue
+        fail(failures, f"{rel}: forbidden stale wording: stale 200k blocking prose")
+
+    storage = find_table(text, ("执行环境", "本地存储要求"))
     if storage is None:
         fail(failures, f"{rel}: missing storage budget table")
     else:
-        ref_row = find_row(storage, r"发布参考环境")
-        if ref_row is None:
-            fail(failures, f"{rel}: storage budget table missing reference environment row")
-        else:
-            ref_text = " ".join(ref_row)
-            for pattern, label in [
-                (r"20\s*GiB", "reference >=20 GiB local disk"),
-                (r"≥|>=|至少", "reference minimum wording"),
-            ]:
-                if not re.search(pattern, ref_text):
-                    fail(failures, f"{rel}: reference storage row missing {label}")
-
-        local_row = find_row(storage, r"本地/CI|本地.*8\s*GiB|12C/8G")
+        local_row = find_row(storage, r"当前本地验收环境|本地 ZFS")
         if local_row is None:
-            fail(failures, f"{rel}: storage budget table missing local/CI 12C/8G row")
+            fail(failures, f"{rel}: storage budget table missing current local ZFS environment row")
         else:
             local_text = " ".join(local_row)
             for pattern, label in [
-                (r"8\s*GiB", "local ~8 GiB free disk"),
                 (r"4\s*GiB", "Postgres data+WAL <= 4 GiB"),
                 (r"1\s*GiB", "temp <= 1 GiB"),
-                (r"5\s*GiB", "local peak <= 5 GiB"),
-                (r"2\s*GiB", "local headroom >= 2 GiB"),
+                (r"5\s*GiB", "local total peak <= 5 GiB"),
+                (r"2\s*GiB", "headroom >= 2 GiB"),
+                (r"ZFS", "ZFS environment label"),
+                (r"/data", "/data volume"),
+                (r"不使用\s*NAS", "no NAS in local environment"),
+                (r"/data/sshca-loadtest", "/data/sshca-loadtest data/evidence paths"),
             ]:
                 if not re.search(pattern, local_text):
-                    fail(failures, f"{rel}: local/CI storage row missing {label}")
+                    fail(failures, f"{rel}: current local ZFS storage row missing {label}")
+
+        ci_row = find_row(storage, r"CI 规模 profile")
+        if ci_row is None:
+            fail(failures, f"{rel}: storage budget table missing CI scale profile row")
+        else:
+            ci_text = " ".join(ci_row)
+            for pattern, label in [
+                (r"2\s*GiB", "CI Postgres <= 2 GiB"),
+                (r"0\.5\s*GiB", "CI temp <= 0.5 GiB"),
+            ]:
+                if not re.search(pattern, ci_text):
+                    fail(failures, f"{rel}: CI storage row missing {label}")
+
+        legacy_row = find_row(storage, r"legacy ext4|ext4")
+        if legacy_row is None:
+            fail(failures, f"{rel}: storage budget table missing optional legacy ext4 reference row")
+        elif not re.search(r"可选|未来|非当前阻断", " ".join(legacy_row)):
+            fail(failures, f"{rel}: legacy ext4 reference row must be explicitly optional/non-blocking")
 
     cleanup = section_body(text, r"数据与清理预算")
     if cleanup is None:
         fail(failures, f"{rel}: missing data and cleanup budget section")
     else:
         for pattern, label in [
-            (r"1,500,000", "1.5M audit events per full round"),
-            (r"NAS", "NAS artifact storage"),
+            (r"150,000", "S0/CI audit events per round"),
+            (r"300,000", "S1 audit events per round"),
+            (r"1,500,000", "S2-S4 audit events per round"),
+            (r"/data/sshca-loadtest/evidence", "local evidence archive path"),
             (r"清理", "cleanup budget"),
             (r"≥\s*2\s*GiB", ">=2 GiB headroom after cleanup"),
+            (r"不得提交[^\n]{0,20}secrets|不得提交 secrets", "no secrets committed"),
+            (r"不使用\s*\**NAS\**|不得依赖 NAS", "no NAS dependency"),
         ]:
             require_regex(failures, rel, cleanup, pattern, label)
 
-    release = section_body(text, r"^2\.1\s+Release 全量 profile")
-    if release is None:
-        fail(failures, f"{rel}: missing release full profile subsection")
+    # CI scale profile redefined to 50,000 devices / 250 req/s / 1,250 events/s.
+    ci = section_body(text, r"^2\.2\s+CI 规模 profile")
+    if ci is None:
+        fail(failures, f"{rel}: missing CI scale profile subsection")
     else:
         for pattern, label in [
-            (r"1,000\s*req/s", "1,000 req/s"),
-            (r"300\s*秒", "300 s duration"),
-            (r"5,000\s*audit\s*events/s", "5,000 audit events/s"),
-            (r"500\s*events/batch", "500 events per batch"),
-            (r"60\s*秒\s*warmup", "60 s warmup"),
-            (r"3\s*轮", "3 rounds"),
-            (r"If-None-Match", "If-None-Match"),
-            (r"304", "304 behavior"),
-            (r"ETag", "ETag"),
-        ]:
-            require_regex(failures, rel, release, pattern, label)
-
-        mix = find_table(release, ("权重", "请求类型", "合法预期状态"))
-        if mix is None:
-            fail(failures, f"{rel}: missing mixed load profile table")
-        else:
-            rows = [row for row in mix[1:] if len(row) >= 4]
-            endpoints = " ".join(row[1] for row in rows)
-            for endpoint in (
-                "POST /v1/certificates",
-                "GET /v1/certificates/{request_id}",
-                "GET /v1/approvals/pending",
-                "POST /v1/approvals/{request_id}/decision",
-                "GET /v1/ca/public-keys",
-                "GET /v1/revocations/krl",
-                "POST /v1/audit/events",
-            ):
-                if endpoint not in endpoints:
-                    fail(failures, f"{rel}: mixed load table missing endpoint {endpoint}")
-            weights = []
-            for row in rows:
-                match = re.search(r"(\d+(?:\.\d+)?)\s*%", row[0])
-                if match:
-                    weights.append(float(match.group(1)))
-            if len(weights) != len(rows) or abs(sum(weights) - 100.0) > 1e-6:
-                fail(failures, f"{rel}: mixed load weights must sum to 100% (got {weights})")
-
-    ci = section_body(text, r"^2\.2\s+CI 规模 profile")
-    if ci is not None:
-        for pattern, label in [
-            (r"200,000\s*设备", "CI 200,000 devices"),
+            (r"50,000\s*设备", "CI 50,000 devices"),
+            (r"≥\s*5,000", "CI >=5,000 subjects"),
+            (r"≥\s*2,500", "CI >=2,500 targets"),
             (r"250\s*req/s", "CI 250 req/s"),
-            (r"120\s*秒", "CI 120 s duration"),
-            (r"30\s*秒", "CI 30 s warmup"),
             (r"1,250\s*events/s", "CI 1,250 audit events/s"),
-            (r"250\s*events", "CI 250 events per batch"),
+            (r"batch[\s*]*500|500\s*events", "CI 500 events per batch"),
+            (r"2\.5", "CI 2.5 audit POST/s"),
+            (r"247\.5", "CI interactive 247.5 req/s"),
+            (r"30\s*秒", "CI 30 s warmup"),
+            (r"120\s*秒", "CI 120 s duration"),
+            (r"1\s*轮", "CI 1 round"),
+            (r"2\s*GiB", "CI Postgres <= 2 GiB"),
+            (r"0\.5\s*GiB", "CI temp <= 0.5 GiB"),
+            (r"1,237\.5\s*events/s", "CI audit throughput floor 1,237.5 events/s"),
+            (r"99\.9%", "CI success rate threshold"),
+            (r"75\s*/\s*75\s*/\s*37\.5\s*/\s*25\s*/\s*25\s*/\s*10\s*req/s", "CI derived endpoint rates 75/75/37.5/25/25/10"),
         ]:
             require_regex(failures, rel, ci, pattern, label)
+        for stale_pattern in (r"200,000", r"20\s*万"):
+            if re.search(stale_pattern, ci):
+                fail(failures, f"{rel}: CI scale profile must not use stale 200,000-device scale")
+        if re.search(r"74\.25|37\.125|24\.75|9\.9\s*req/s", ci):
+            fail(failures, f"{rel}: CI derived endpoint rates must be 75/75/37.5/25/25/10 req/s")
 
     pr = section_body(text, r"^2\.3\s+PR CI 轻量 smoke")
     if pr is not None:
@@ -614,6 +891,8 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"50\s*events", "PR 50 events per batch"),
         ]:
             require_regex(failures, rel, pr, pattern, label)
+    else:
+        fail(failures, f"{rel}: missing PR CI smoke subsection")
 
     method = section_body(text, r"测量方法")
     if method is not None:
@@ -626,6 +905,8 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"rejected", "rejected check"),
             (r"If-None-Match", "If-None-Match measurement"),
             (r"ETag", "ETag measurement"),
+            (r"/data/sshca-loadtest/evidence", "evidence path in measurement method"),
+            (r"不使用\s*\**NAS\**", "no NAS in evidence output"),
         ]:
             require_regex(failures, rel, method, pattern, label)
 
@@ -636,13 +917,60 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
         specs = [
             (r"^错误$", [r"5xx", r"0"], "unexpected 5xx = 0"),
             (r"合法成功率", [r"99\.9%"], "success rate >= 99.9%"),
-            (r"交互延迟", [r"p95\s*≤\s*250\s*ms", r"p99\s*≤\s*500\s*ms"], "interactive p95/p99"),
-            (r"审计延迟", [r"p95\s*≤\s*500\s*ms", r"p99\s*≤\s*1,000\s*ms"], "audit p95/p99"),
-            (r"吞吐", [r"990\s*req/s", r"4,950\s*events/s"], "throughput floor"),
-            (r"审计完整性", [r"0\s*丢失", r"0\s*重复"], "audit zero loss/duplicate"),
-            (r"304 正确性", [r"304", r"200", r"100%"], "ETag/304 correctness"),
-            (r"资源预算", [r"RSS", r"OOM", r"1\.2"], "resource budget"),
-            (r"稳定性/清理", [r"3\s*轮", r"清理"], "stability/cleanup"),
+            (
+                r"交互延迟",
+                [r"p95\s*≤\s*250\s*ms", r"p99\s*≤\s*500\s*ms"],
+                "interactive p95/p99",
+            ),
+            (
+                r"审计延迟",
+                [r"p95\s*≤\s*500\s*ms", r"p99\s*≤\s*1,000\s*ms"],
+                "audit p95/p99",
+            ),
+            (
+                r"吞吐",
+                [
+                    r"99%",
+                    r"247\.5\s*req/s",
+                    r"1,237\.5\s*events/s",
+                    r"495\s*req/s",
+                    r"2,475\s*events/s",
+                    r"990\s*req/s",
+                    r"4,950\s*events/s",
+                ],
+                "per-stage throughput floors",
+            ),
+            (
+                r"审计完整性",
+                [r"0\s*丢失", r"0\s*重复", r"0\s*意外拒绝", r"accepted", r"batch_hash"],
+                "audit zero loss/duplicate/reject and chain verification",
+            ),
+            (
+                r"304 正确性",
+                [r"304", r"200", r"100%", r"If-None-Match", r"pending"],
+                "ETag/304 correctness",
+            ),
+            (
+                r"资源预算",
+                [
+                    r"RSS",
+                    r"CPU",
+                    r"§1\.2",
+                    r"4\s*GiB",
+                    r"1\s*GiB",
+                    r"5\s*GiB",
+                    r"2\s*GiB",
+                    r"0\.5\s*GiB",
+                    r"OOM",
+                    r"重启",
+                ],
+                "resource and storage budget",
+            ),
+            (
+                r"稳定性/清理",
+                [r"3\s*轮", r"1\s*轮", r"清理"],
+                "stability/cleanup",
+            ),
         ]
         for row_pattern, value_patterns, label in specs:
             row = find_row(thresholds, row_pattern)
@@ -653,6 +981,96 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             for value_pattern in value_patterns:
                 if not re.search(value_pattern, row_text):
                     fail(failures, f"{rel}: threshold row {label} missing {value_pattern!r}")
+
+    threshold_section = section_body(text, r"通过 / 失败阈值")
+    if threshold_section is not None:
+        require_regex(
+            failures,
+            rel,
+            threshold_section,
+            r"不得因[^\n]{0,40}ZFS[^\n]{0,20}放宽|不得因此放宽",
+            "no ZFS threshold relaxation rule",
+        )
+        require_regex(
+            failures,
+            rel,
+            threshold_section,
+            r"用户批准[^\n]{0,80}docs-only|docs-only[^\n]{0,80}用户批准",
+            "threshold revision requires user-approved docs-only revision",
+        )
+        require_regex(failures, rel, threshold_section, r"旧值/新值|旧值[^\n]{0,20}新值", "record old/new threshold values")
+        require_regex(failures, rel, threshold_section, r"不得[^\n]{0,30}静默放宽", "forbid silent relaxation")
+
+    # Stage report fields, key metrics, escalation triggers and approval rule.
+    report = section_body(text, r"阶段报告")
+    if report is None:
+        fail(failures, f"{rel}: missing stage report/escalation rules section")
+    else:
+        for pattern, label in [
+            (r"≥\s*2\s*个?针对性修复轮次", "escalation trigger: >=2 targeted fix rounds"),
+            (r"仍\s*FAIL", "escalation trigger: still FAIL"),
+            (r"连续[\s\S]{0,8}3\s*次阶段运行", "escalation trigger: 3 consecutive stage runs"),
+            (r"<\s*5\s*%", "escalation trigger: <5% improvement"),
+            (r"无改善|no improvement", "escalation trigger: no improvement"),
+            (r"环境硬约束", "escalation trigger: environment hard constraint"),
+            (r"无合理优化空间", "escalation trigger: no reasonable code optimization left"),
+            (r"合法成功率", "key metric: success rate"),
+            (r"合法 HTTP 吞吐", "key metric: legal HTTP throughput"),
+            (r"审计事件吞吐", "key metric: audit event throughput"),
+            (r"交互\s*p95\s*/\s*p99", "key metric: interactive p95/p99"),
+            (r"审计\s*p95\s*/\s*p99", "key metric: audit p95/p99"),
+            (r"非预期\s*5xx", "key metric: unexpected 5xx"),
+            (r"错误分类", "key metric: error classes"),
+            (r"审计丢失\s*/\s*重复\s*/\s*拒绝", "key metric: audit loss/dup/reject"),
+            (r"数据\+WAL", "key metric: Postgres data+WAL peak"),
+            (r"临时文件", "key metric: temp peak"),
+            (r"本地总峰值", "key metric: local total peak"),
+            (r"CPU\s*/\s*RSS", "key metric: component CPU/RSS peaks"),
+            (r"清理结果", "key metric: cleanup result"),
+            (r"commit SHA", "report field: commit SHA"),
+            (r"contract tag", "report field: contract tag"),
+            (r"环境", "report field: environment"),
+            (r"绝对差距", "report field: absolute gaps"),
+            (r"相对差距", "report field: relative gaps"),
+            (r"证据路径", "report field: evidence paths"),
+            (r"SHA-256", "report field: per-round SHA-256"),
+            (r"已尝试修复", "report field: attempted fixes"),
+            (r"每轮效果", "report field: per-round effect"),
+            (r"根因归因", "report field: root cause attribution"),
+            (r"调整建议", "report field: adjustment proposal"),
+            (r"旧值", "report field: old value"),
+            (r"新值", "report field: proposed new value"),
+            (r"数据依据", "report field: data basis"),
+            (r"替代方案", "report field: alternatives"),
+            (r"结论", "report field: conclusion"),
+            (r"不得自行下调阈值", "implementers must not self-lower thresholds"),
+            (r"用户批准", "metrics change requires user approval"),
+            (r"docs-only", "metrics change requires docs-only contract revision"),
+        ]:
+            require_regex(failures, rel, report, pattern, label)
+        if re.search(r"(?:允许|可以)自行(?:下调|放宽)", report):
+            fail(failures, f"{rel}: stage report rules must not allow implementers to lower thresholds")
+
+    rerun = section_body(text, r"复跑触发条件")
+    if rerun is None:
+        fail(failures, f"{rel}: missing rerun trigger section")
+    else:
+        for pattern, label in [
+            (r"CI\s*规模\s*profile", "rerun at least CI scale profile"),
+            (r"50,000", "rerun CI 50,000 scale"),
+            (r"250\s*req/s", "rerun CI 250 req/s"),
+            (r"1,250\s*events/s", "rerun CI 1,250 events/s"),
+            (r"S2", "rerun current target S2"),
+            (r"1,000\s*req/s", "S2 1,000 req/s"),
+            (r"5,000\s*events/s", "S2 5,000 events/s"),
+            (r"3\s*轮", "S2 3 rounds"),
+            (r"非阻断", "S4 non-blocking stretch"),
+            (r"/data/sshca-loadtest/evidence", "evidence archive path"),
+            (r"不使用\s*\**NAS\**", "no NAS"),
+            (r"用户批准", "changes require user approval"),
+            (r"docs-only", "changes require docs-only contract revision"),
+        ]:
+            require_regex(failures, rel, rerun, pattern, label)
 
 
 def check_release_doc(text: str, failures: list[str]) -> None:
@@ -673,7 +1091,7 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             failures,
             rel,
             contract_release,
-            r"合并后[\s\S]*annotated tag[\s\S]*contract-v1\.5\.1",
+            r"合并后[\s\S]*annotated tag[\s\S]*contract-v1\.5\.2",
             "post-merge annotated tag creation",
         )
         require_regex(
@@ -684,6 +1102,8 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             "forbid tagging unmerged/feature branch",
         )
         require_regex(failures, rel, contract_release, r"SHA-256", "wire SHA-256 baseline check")
+        if re.search(r"contract-v1\.5\.1", contract_release):
+            fail(failures, f"{rel}: contract release steps must not reference stale contract-v1.5.1")
 
     deploy = section_body(text, r"部署、升级与回滚")
     if deploy is not None:
@@ -691,7 +1111,8 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             (r"零起点部署", "zero-start deployment"),
             (r"升级", "upgrade semantics"),
             (r"回滚", "rollback semantics"),
-            (r"NAS", "NAS evidence boundary"),
+            (r"不使用\s*\**NAS\**", "no NAS rule"),
+            (r"/data/sshca-loadtest", "/data/sshca-loadtest evidence/data path"),
         ]:
             require_regex(failures, rel, deploy, pattern, label)
 
@@ -703,6 +1124,10 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             (r"真实目标机 sshd", "real target sshd manual gate"),
             (r"BreakGlass 离线激活", "BreakGlass offline activation gate"),
             (r"人工验收", "manual acceptance gate"),
+            (r"50,000", "staged CI/S2 50,000 scale"),
+            (r"S2", "current acceptance target S2"),
+            (r"非阻断", "S4 non-blocking stretch"),
+            (r"不使用\s*\**NAS\**", "no NAS for evidence"),
         ]:
             require_regex(failures, rel, gates, pattern, label)
 
@@ -752,7 +1177,7 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
             fail(failures, f"{rel}: missing component documentation URL {url_part!r}")
 
     for ident in (
-        "contract-v1.5.1",
+        "contract-v1.5.2",
         "contract-v1.5.0",
         "v1.0.0",
         "Postgres",
@@ -809,8 +1234,9 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
     require_regex(failures, rel, text, r"4a[^\n]*不要再执行 4b/4c", "after 4a do not run 4b/4c")
     require_regex(failures, rel, text, r"4b\s*->\s*4c\s*替代\s*4a", "4b->4c replaces 4a")
     require_regex(failures, rel, text, r"4c[^\n]*仅在 4b fixture 后执行", "4c only after 4b fixture")
-    require_regex(failures, rel, text, r"性能[^\n]*(?:未达到|NOT met)|未达到[^\n]*基线", "performance baseline not met")
-    require_regex(failures, rel, text, r"(?:全量|full)\s*profile[^\n]*(?:待|pending|not run|未运行)", "full profile pending")
+    require_regex(failures, rel, text, r"性能[^\n]*(?:未达到|NOT met|尚未完成|不声称)", "performance baseline not met / honest status")
+    require_regex(failures, rel, text, r"S2[\s\S]{0,220}(?:尚未完成|未完成|not yet)", "current target S2 stage acceptance pending")
+    require_regex(failures, rel, text, r"阶段报告[^\n]{0,60}(?:待|pending|尚未)|不声称[^\n]{0,20}容量[^\n]{0,10}性能", "stage report pending / no false capacity claim")
     require_regex(failures, rel, text, r"真实目标机\s*sshd[^\n]*(?:未执行|not executed)", "manual target-sshd gate not executed")
     require_regex(failures, rel, text, r"BreakGlass[^\n]*(?:未执行|not executed)", "manual BreakGlass gate not executed")
     require_regex(failures, rel, text, r"KMS/HSM[^\n]*(?:operator|运营|后续|follow-up)", "production KMS/HSM auto-swap follow-up")
@@ -907,6 +1333,21 @@ def check_repo_scope(root: Path, failures: list[str]) -> None:
             continue
 
 
+def check_stale_version_references(root: Path, failures: list[str]) -> None:
+    """Active docs must point at the current docs-only tag, not contract-v1.5.1."""
+    for rel in ACTIVE_VERSION_DOCS:
+        path = root / rel
+        if not path.is_file():
+            continue
+        text = path.read_text(encoding="utf-8")
+        if STALE_DOCS_TAG in text:
+            fail(
+                failures,
+                f"{rel}: stale baseline reference {STALE_DOCS_TAG}; "
+                f"current docs-only tag is {CURRENT_DOCS_TAG}",
+            )
+
+
 def validate(root: Path = ROOT) -> list[str]:
     failures: list[str] = []
     texts: dict[str, str | None] = {}
@@ -952,6 +1393,7 @@ def validate(root: Path = ROOT) -> list[str]:
             require_link(failures, rel, text, target)
 
     failures.extend(check_wire_baseline(root))
+    check_stale_version_references(root, failures)
     check_emergency_ca_wording(root, failures)
     check_repo_scope(root, failures)
     return failures
@@ -964,7 +1406,7 @@ def main() -> int:
         for message in failures:
             print(f"  {message}", file=sys.stderr)
         return 1
-    print("PASS  docs-only contract-v1.5.1 baseline, wire SHA-256 manifest and normative docs")
+    print(f"PASS  docs-only {CURRENT_DOCS_TAG} staged baseline, wire SHA-256 manifest and normative docs")
     return 0
 
 

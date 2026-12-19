@@ -6,7 +6,7 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |
+| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |
 | wire 契约基线 | `contract-v1.5.0`（OpenAPI/Schema/Go 模型无变化） |
 | 产品发布基线 | `v1.0.0`（wire `contract-v1.5.0`，含 S12 BreakGlass） |
 | OpenAPI `info.version` | `1.5.0` |
@@ -20,7 +20,7 @@
 
 **版本术语统一**：产品 `v1.0.0` 的发布基线是 wire `contract-v1.5.0` 并包含 S12 BreakGlass；`v1.1` 仅指 Emergency CA 等后续产品里程碑，**不是契约版本号**（“S12 可作为 v1.1”为废弃表述）。
 
-`contract-v1.5.1` 是 **docs-only** 文档澄清与索引 tag：与 `contract-v1.5.0` 相比，`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 与 `schemas/examples/` 字节完全相同，不新增端点/字段/枚举/错误码，不改变任何 wire 语义或既有样例/反例校验结果。下游沿用 `contract-v1.5.0` 生成的 DTO 即可，只需同步 pin/契约副本/golden 到 `contract-v1.5.1`（S13 T149）。
+`contract-v1.5.2` 是 **docs-only** 分阶段性能基线修订 tag：与 `contract-v1.5.0` 相比，`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 与 `schemas/examples/` 字节完全相同，不新增端点/字段/枚举/错误码，不改变任何 wire 语义或既有样例/反例校验结果。下游沿用 `contract-v1.5.0` 生成的 DTO 即可，只需同步 pin/契约副本/golden 到 `contract-v1.5.2`（S13 T159 / wuyuzaddd/ssh-ca-center#179）。
 
 冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag；docs-only 修订只能通过新的 docs-only tag 发布，不得夹带 wire 变更。
 
@@ -45,7 +45,7 @@ python3 scripts/test_check_downstream_sync.py
 cd models/go && gofmt -l . && go vet ./... && go test ./...
 ```
 
-`check_docs_baseline.py` 校验本文件§1 规范版本表与跨组件规范文档的结构化关键内容（审计链、安全基线、性能阈值、发布索引），并用内嵌的 `contract-v1.5.0` SHA-256 清单验证 wire 文件（`api/openapi.yaml`、`schemas/` 递归含 examples、`models/go/contracts.go`）字节一致、无增删改；`test_check_docs_baseline.py` 验证该门禁在 wire 文件被改动/增删时确实失败且纯文档改动通过。`check_downstream_sync.py` 校验下游契约副本/pin/golden；`test_check_downstream_sync.py` 回归验证版本表解析与 fail-closed 分支。
+`check_docs_baseline.py` 校验本文件§1 规范版本表与跨组件规范文档的结构化关键内容（审计链、安全基线、性能分阶段阶梯/阶段报告规则、发布索引），并用内嵌的 `contract-v1.5.0` SHA-256 清单验证 wire 文件（`api/openapi.yaml`、`schemas/` 递归含 examples、`models/go/contracts.go`）字节一致、无增删改；`test_check_docs_baseline.py` 验证该门禁在 wire 文件被改动/增删或阶段/阈值/版本/环境规则缺失、错误时确实失败且纯文档改动通过。`check_downstream_sync.py` 校验下游契约副本/pin/golden；`test_check_downstream_sync.py` 回归验证版本表解析与 fail-closed 分支。
 
 CI 入口：`.github/workflows/contract-ci.yml`。
 
@@ -123,14 +123,26 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.5.1` tag（docs-only；wire 内容与 `contract-v1.5.0` 完全一致）。
+1. 从本契约仓库检出 `contract-v1.5.2` tag（docs-only；wire 内容与 `contract-v1.5.0` 完全一致）。
 2. 运行 `python3 scripts/validate_contract.py`、`python3 scripts/check_links.py`、`python3 scripts/check_docs_baseline.py`、`python3 scripts/test_check_docs_baseline.py` 与 `python3 scripts/test_check_downstream_sync.py`（本地与 CI 相同），确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库；docs-only 发布无需改变生成模型。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
-5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.1` 由 T149 完成，并用 `scripts/check_downstream_sync.py` 校验。
+5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.2` 由 T159（wuyuzaddd/ssh-ca-center#179）完成，并用 `scripts/check_downstream_sync.py` 校验。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。docs-only tag 同样先合并后在合并提交上打 annotated tag，下游只同步版本 pin/副本，不得产生/手写新 DTO。
 
 ## 6. 变更摘要
+
+### v1.5.2（docs-only）
+
+- **无 wire 变化**：`api/openapi.yaml`（`info.version=1.5.0`）、`schemas/*.schema.json`、`models/go/contracts.go`、`schemas/examples/` 与 `contract-v1.5.0` 字节一致（`scripts/check_docs_baseline.py` 内嵌 `contract-v1.5.0` SHA-256 清单校验包含 examples/ 在内的全部 wire 文件）；既有合法/反例样例与 OpenAPI 校验结果不变；`AuditEvent.SchemaVersion` 保持 `1.0`；不新增端点/字段/枚举/错误码。
+- **授权来源**：用户于 2026-12-19 批准 T158 / wuyuzaddd/ssh-ca-center#178 的 docs-only 性能基线修订（wire 不变）。
+- **性能验收改为分阶段阶梯（S0–S4）**：`docs/performance-baseline.md` 定义 S0 5,000 设备（250 req/s、1,250 audit events/s、batch 500、warmup 30 s、measure 120 s、1 轮）→ S1 20,000 设备（500 req/s、2,500 events/s、30 s/120 s、1 轮）→ **S2 50,000 设备（当前验收目标；1,000 req/s、5,000 events/s、batch 500、60 s/300 s、3 轮均须通过）** → S3 100,000 设备（仅 S2 顺利通过且用户确认后；参数同 S2）→ S4 legacy full 200,000 设备（非阻断 stretch；参数同 S2）。明确混合负载算术（audit POST = audit_events_per_sec / batch_size；interactive = total HTTP − audit POST；六个非审计端点按相对权重 30:30:15:10:10:4 分配），并重定义 CI 规模 profile 为 50,000 设备/250 req/s/1,250 events/s/batch 500/30 s/120 s/1 轮（CI 存储预算 Postgres ≤2 GiB、temp ≤0.5 GiB），PR smoke 保持 1,000 设备/50 req/s/15 s。
+- **统一硬断言与原阈值不变**：各阶段沿用同一组硬断言（合法成功率 ≥99.9%、0 非预期 5xx、交互 p95≤250 ms/p99≤500 ms、审计 p95≤500 ms/p99≤1,000 ms、吞吐 ≥ 阶段目标 99%（S0 247.5 req/s/1,237.5 events/s；S1 495/2,475；S2–S4 990/4,950）、审计 0 丢失/重复/拒绝且导出链/签名验证通过、ETag/304 100% 正确并覆盖一次变更、§1.2 组件资源与本地存储预算（PG data+WAL ≤4 GiB/temp ≤1 GiB/总峰值 ≤5 GiB/余量 ≥2 GiB；CI 沿用其存储预算）、0 OOM/重启、清理通过）；warmup 丢弃与测量方法沿用。
+- **当前环境规则**：当前验收环境为 12 vCPU/8 GiB/no-swap + 本地 ZFS 卷 `/data`（用户确认无 ext4 SSD）；本地测试数据/证据写入 `/data/sshca-loadtest/{work,evidence}`，**不使用 NAS**，不得使用 `/var/tmp` 或 `/mnt/sshca-nas`；阶段报告记录存储类型/容量/可用空间/IO 探测作为环境偏差，不因 ZFS 放宽阈值；legacy ext4 参考仅为可选/未来、不阻断。
+- **阶段报告与调整规则（规范性）**：触发条件为同阶段 ≥2 个针对性修复轮次仍 FAIL、连续 3 次阶段运行所有仍失败关键指标改善 <5%（或无改善）、或确认环境硬约束且无合理优化空间；报告必须包含阶段/commit/contract tag/环境、逐指标目标 vs 实测绝对与相对差距、逐轮证据路径+SHA-256、已尝试修复及每轮效果、根因归因、具体调整建议（指标/规模、旧值→建议新值、数据依据、替代方案）与结论。实现方不得自行下调阈值；任何修改须用户批准新的 docs-only 契约修订并记录旧值/新值/原因。
+- **复跑与证据**：性能敏感变更至少重跑 CI 50,000 profile，发布/当前目标验收前运行 S2（3 轮均通过）；S3 需 S2 顺利通过且用户确认；S4 非阻断 stretch；阶段报告与证据归档到 `/data/sshca-loadtest/evidence`（不是 NAS）；未运行 S2/S3/S4 不得声称已通过对应阶段。
+- **校验与治理**：更新 `scripts/check_docs_baseline.py` 与 `scripts/test_check_docs_baseline.py` 覆盖 `contract-v1.5.2`、S0–S4 阶段表/阈值/混合负载算术、CI 50k profile、ZFS `/data` 无 NAS 环境规则、阶段报告/调整规则及禁止旧 `contract-v1.5.1`/200k 阻断/NAS 要求；wire SHA-256 清单仍固定 `contract-v1.5.0`；`README.md`、`docs/README.md`、`docs/security-baseline.md`、`docs/security-checklist-evidence.md`、`docs/audit-chain-and-export.md`、`docs/architecture.md`、`docs/release-and-deployment.md`、`docs/zero-to-deploy.md`、`specs/000-project-overall.md`、`AGENTS.md`、`TODO.md` 同步当前版本/基线引用。合并后在合并提交上创建 annotated tag `contract-v1.5.2`（不得在功能分支打 tag）。
+- **下游同步**：CA/Linux/Windows 仅需把 CI pin、契约 schema/example 副本与 golden 同步到 `contract-v1.5.2`（S13 T159 / wuyuzaddd/ssh-ca-center#179），无客户端 DTO 变化；实现侧按 `docs/performance-baseline.md` 的分阶段 profile 补齐 harness/阶段报告。
 
 ### v1.5.1（docs-only）
 

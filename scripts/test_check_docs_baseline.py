@@ -91,7 +91,7 @@ class CheckDocsBaselineTest(unittest.TestCase):
 
     def test_zero_to_deploy_guide_requires_component_links_and_honesty(self) -> None:
         guide = self.repo / "docs/zero-to-deploy.md"
-        guide.write_text("# zero\n\ncontract-v1.5.1\n", encoding="utf-8")
+        guide.write_text("# zero\n\ncontract-v1.5.2\n", encoding="utf-8")
         self.assert_failure_mentions(
             self.run_gate(),
             "docs/zero-to-deploy.md",
@@ -181,6 +181,190 @@ class CheckDocsBaselineTest(unittest.TestCase):
                 guide.write_text(base.replace(needle, "removed-wording", 1), encoding="utf-8")
                 self.assert_failure_mentions(self.run_gate(), "docs/zero-to-deploy.md", label)
         guide.write_text(base, encoding="utf-8")
+
+    def test_old_contract_tag_in_version_table_fails(self) -> None:
+        contract = self.repo / "docs/CONTRACT-VERSION.md"
+        text = contract.read_text(encoding="utf-8")
+        old_row = "| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |"
+        self.assertIn(old_row, text)
+        contract.write_text(
+            text.replace(old_row, "| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |", 1),
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "canonical version table row for contract-v1.5.2 has unexpected value",
+        )
+
+    def test_stale_contract_v151_reference_in_active_doc_fails(self) -> None:
+        readme = self.repo / "README.md"
+        text = readme.read_text(encoding="utf-8")
+        self.assertIn("contract-v1.5.2", text)
+        readme.write_text(text.replace("contract-v1.5.2", "contract-v1.5.1", 1), encoding="utf-8")
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "stale baseline reference contract-v1.5.1",
+            "current docs-only tag is contract-v1.5.2",
+        )
+
+    def test_missing_stage_row_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        lines = perf.read_text(encoding="utf-8").splitlines(keepends=True)
+        self.assertTrue(any(line.startswith("| S1 |") for line in lines))
+        perf.write_text("".join(line for line in lines if not line.startswith("| S1 |")), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "stage ladder missing row S1")
+
+    def test_wrong_stage_threshold_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        lines = perf.read_text(encoding="utf-8").splitlines(keepends=True)
+        mutated = False
+        for i, line in enumerate(lines):
+            if line.startswith("| S2 |"):
+                self.assertIn("| 1,000 | 5,000 | 500 | 10 | 990 |", line)
+                lines[i] = line.replace(
+                    "| 1,000 | 5,000 | 500 | 10 | 990 |",
+                    "| 900 | 5,000 | 500 | 10 | 990 |",
+                    1,
+                )
+                mutated = True
+                break
+        self.assertTrue(mutated)
+        perf.write_text("".join(lines), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "stage S2 ladder http mismatch")
+
+    def test_wrong_derived_endpoint_rate_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        old = "| S0 | 2.5 | 247.5 | 75 | 75 | 37.5 | 25 | 25 | 10 |"
+        self.assertIn(old, text)
+        perf.write_text(
+            text.replace(old, "| S0 | 2.5 | 247.5 | 75 | 75 | 30 | 25 | 25 | 10 |", 1),
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "derived endpoint row")
+
+    def test_missing_mixed_load_arithmetic_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        self.assertIn("30:30:15:10:10:4", text)
+        perf.write_text(text.replace("30:30:15:10:10:4", "40:40:10:5:4:1"), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "relative endpoint weight split")
+
+    def test_missing_stage_report_section_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        start = text.index("## 5. 阶段报告")
+        end = text.index("## 6. 复跑触发条件")
+        perf.write_text(text[:start] + text[end:], encoding="utf-8")
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "missing section heading: stage report/escalation rules section",
+        )
+
+    def test_missing_stage_report_required_field_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        self.assertIn("根因归因", text)
+        perf.write_text(text.replace("根因归因", "原因说明"), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "report field: root cause attribution")
+
+    def test_old_200k_blocking_stage_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        base = perf.read_text(encoding="utf-8")
+        lines = base.splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if line.startswith("| S2 |"):
+                self.assertIn("| 50,000 |", line)
+                lines[i] = line.replace("| 50,000 |", "| 200,000 |", 1)
+                break
+        perf.write_text("".join(lines), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "stage S2 ladder devices mismatch")
+
+        lines = base.splitlines(keepends=True)
+        for i, line in enumerate(lines):
+            if line.startswith("| S4 |"):
+                self.assertIn("非阻断 stretch", line)
+                lines[i] = line.replace("非阻断 stretch", "必须通过阻断", 1)
+                break
+        perf.write_text("".join(lines), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "stage S4 ladder role mismatch")
+
+    def test_stale_mandatory_full_profile_wording_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8") + "\n发布前必须跑全量 profile。\n",
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "forbidden stale wording")
+
+    def test_mandatory_nas_requirement_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        self.assertIn("不使用 NAS", text)
+        perf.write_text(text.replace("不使用 NAS", "必须使用 NAS"), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "mandatory NAS requirement")
+
+    def test_zfs_threshold_relaxation_is_rejected(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        self.assertIn("不得因 ZFS 放宽", text)
+        text = text.replace("不得因 ZFS 放宽", "ZFS 可放宽")
+        text = text.replace("不得因此放宽", "可放宽")
+        text = text.replace("不因 ZFS 放宽", "可因 ZFS 放宽")
+        perf.write_text(text, encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "ZFS")
+
+
+    def test_wrong_ci_derived_endpoint_rates_fail(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        old = "75 / 75 / 37.5 / 25 / 25 / 10 req/s"
+        self.assertIn(old, text)
+        perf.write_text(
+            text.replace(old, "74.25 / 74.25 / 37.125 / 24.75 / 24.75 / 9.9 req/s", 1),
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "CI derived endpoint rates")
+
+    def test_negated_nas_statement_passes(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8") + "\n不需要使用 NAS；不得要求使用 NAS。\n",
+            encoding="utf-8",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_old_200k_blocking_prose_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8") + "\n200,000 设备是发布阻断门槛。\n",
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "stale 200k blocking prose")
+
+    def test_negated_200k_prose_passes(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8")
+            + "\n不得要求 200,000 设备必须通过；200,000 设备不是阻断门槛。\n",
+            encoding="utf-8",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_old_ci_200k_profile_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        self.assertIn("**50,000 设备**数据规模", text)
+        perf.write_text(
+            text.replace("**50,000 设备**数据规模", "**200,000 设备**数据规模", 1),
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "CI scale profile must not use stale 200,000-device scale",
+        )
 
     def test_zero_to_deploy_guide_links_must_resolve(self) -> None:
         guide = self.repo / "docs/zero-to-deploy.md"

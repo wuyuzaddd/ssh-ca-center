@@ -6,7 +6,7 @@
 重复的零起点部署，并给出升级/回滚、排障/清理和已知缺口。契约版本以
 [CONTRACT-VERSION.md §1](CONTRACT-VERSION.md#1-当前冻结版本) 为唯一规范表：
 产品发布基线 `v1.0.0`、wire 契约 `contract-v1.5.0`、docs-only tag
-`contract-v1.5.1`（wire 字节不变）；`v1.1` 仅是 Emergency CA 等后续产品里程碑（不是契约版本号）。
+`contract-v1.5.2`（分阶段性能基线 S0–S4；wire 字节不变）；`v1.1` 仅是 Emergency CA 等后续产品里程碑（不是契约版本号）。
 
 组件自有文档（每个仓库只维护自己的可部署资产）：
 
@@ -29,12 +29,15 @@ volumes，不会修改或验证你正在运行的手动/已有栈。
   `python3`、`ssh-keyscan`、`ssh-keygen`；Linux 包构建另需 `dpkg-deb`。
   Windows 安装包由 GitHub Actions（`.NET 10`、Inno Setup 6）构建，不在
   本机强制安装 .NET 工具链；本地 `bwssh` 默认拒绝 `dotnet`，使用 CI。
-- 仓库均检出在可互相引用的目录：契约仓库固定在 tag `contract-v1.5.1`
+- 仓库均检出在可互相引用的目录：契约仓库固定在 tag `contract-v1.5.2`
   （或包含同等 docs-only 内容的镜像），CA 仓库的 `go.mod` 通过
   `replace sshca.local/contract => ../sshCA-center/models/go` 引用契约；
   Linux 客户端同样使用该相对 replace。
 - **数据边界**：Postgres 数据与 WAL 只放本地盘（或生产受支持持久卷），
-  **不得**放到 NAS/SMB；NAS 仅用于 WORM 导出、报告和日志等 artifact。
+  **不得**放到 NAS/SMB；当前验收环境**不使用 NAS**，本地测试数据/证据写入
+  `/data/sshca-loadtest/{work,evidence}`（不得使用 `/var/tmp` 或
+  `/mnt/sshca-nas`），并记录本地 ZFS `/data` 的类型/容量/可用空间/IO 探测
+  作为环境偏差。
 - 凭据边界：仓库不提交 secrets、私钥、token、`.env`、DB dump；所有
   运行期秘密由部署环境生成或由 MDM/KMS/IdP 下发，权限 `0600`/`0700`。
 - 出站 Go module 下载如需要代理，在构建前导出
@@ -44,7 +47,7 @@ volumes，不会修改或验证你正在运行的手动/已有栈。
 
 - **契约仓库**：只放 `api/openapi.yaml`、`schemas/`、`models/go/`、规范
   文档与校验脚本；不包含 CA/client 实现、Dockerfile、compose、systemd
-  units、安装包或任何可部署代码。`contract-v1.5.1` 为 docs-only tag，
+  units、安装包或任何可部署代码。`contract-v1.5.2` 为 docs-only tag，
   wire 文件与 `contract-v1.5.0` 字节一致（由
   `scripts/check_docs_baseline.py` 的 SHA-256 清单守住）。
 - **CA 服务**：真实 `/v1` 实现、Postgres 存储与迁移、mTLS/TLS、策略、
@@ -65,7 +68,7 @@ volumes，不会修改或验证你正在运行的手动/已有栈。
 
 ```bash
 # 契约仓库固定在发布 tag（CI 与 compose smoke 会校验 pin）
-git clone --branch contract-v1.5.1 --depth 1 \
+git clone --branch contract-v1.5.2 --depth 1 \
   https://github.com/wuyuzaddd/ssh-ca-center.git sshCA-center
 
 # CA 仓库与 Linux 客户端放在契约仓库同级目录（满足 ../sshCA-center replace）
@@ -683,7 +686,7 @@ curl -sS --cacert "$WORK/server-ca.pem" \
   https://127.0.0.1:8443/v1/revocations/krl
 ssh-keygen -Q -l -f "$WORK/krl-after.bin"
 
-# 3) 状态与迁移版本（只读；不要把 dump/密码放到 NAS 或仓库）
+# 3) 状态与迁移版本（只读；不要把 dump/密码提交到仓库或放入共享存储）
 docker compose -p "$PROJECT" -f compose.yaml exec -T postgres sh -c \
   'export PGPASSWORD="$(cat /run/sshca-postgres/postgres-password)";
    psql -U sshca -d sshca -tAc "
@@ -752,16 +755,22 @@ docker compose -p "$PROJECT" -f compose.yaml exec -T ca sh -c \
   （安装包构建/静默安装卸载验证，确认 app 文件被移除且
   `%LOCALAPPDATA%\BwSshAgent` 数据保留）。macOS CI 保持
   deferred/manual，不声称绿。
-- **契约同步**：下游 pin/副本/golden 与 CI 仍指向 `contract-v1.5.1`
-  （wire `contract-v1.5.0` 未变），运行
-  `python3 scripts/check_downstream_sync.py` / 仓库本地
-  `scripts/check_contract_sync.py` 与 `check_contract_pin.py`。
-- **性能基线（诚实记录）**：T154 smoke PASS，但历史 CI-scale（20 万
-  设备）未通过阈值，性能基线仍未达到（NOT met）；全量 profile
-  （full profile）尚未运行，待 T156 在最终合并代码/参考环境重跑并
-  留存报告。T151 的 `MarkIssued` 锁/查询与 signer 锁增加签发热路径
-  开销，任何旧 report 不得作为 T151 后证据；本发布不声称容量/性能
-  通过。
+- **契约同步**：下游 pin/副本/golden 与 CI 同步到 `contract-v1.5.2`
+  （wire `contract-v1.5.0` 未变）由 T159（wuyuzaddd/ssh-ca-center#179）完成；
+  运行 `python3 scripts/check_downstream_sync.py` / 仓库本地
+  `scripts/check_contract_sync.py` 与 `check_contract_pin.py`。T159 完成前下游
+  仓库尚未同步到 `contract-v1.5.2`，不得声称已同步。
+- **性能基线（诚实记录）**：按 `contract-v1.5.2` 分阶段基线
+  （S0 5k → S1 20k → **S2 50k 当前目标** → S3 100k 仅 S2 顺利通过且用户
+  确认后 → S4 200k legacy 非阻断 stretch），性能基线尚未达到（NOT met）；
+  当前目标 S2（50,000 设备、1,000 req/s、5,000 audit events/s、3 轮均通过）
+  尚未完成验收；历史 T154
+  smoke PASS，历史 20 万规模 CI-scale 未达旧阈值，均不等于新阶段基线通过；
+  本发布不声称容量/性能通过，阶段报告待按
+  `docs/performance-baseline.md` §5 留存于 `/data/sshca-loadtest/evidence`
+  （当前 ZFS `/data` 环境、不使用 NAS；记录存储类型/容量/可用空间/IO
+  探测偏差）。T151 的 `MarkIssued` 锁/查询与 signer 锁增加签发热路径
+  开销，任何旧 report 不得作为 T151 后证据。
 - **生产 KMS/HSM**：生产 KMS/HSM 自动换钥（auto key swap）仍是 operator
   后续（follow-up，见 T151/TODO）；compose mock OpenBao/IdP 不是生产
   边界。T151 只演练 trust metadata 生命周期与 mock 双 key 切换。

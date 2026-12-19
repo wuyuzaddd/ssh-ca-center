@@ -4,7 +4,7 @@
 
 ## 当前版本基线
 
-版本基线的唯一规范表见 [docs/CONTRACT-VERSION.md §1](docs/CONTRACT-VERSION.md#1-当前冻结版本)：产品 `v1.0.0`（含 S12 BreakGlass）/ wire `contract-v1.5.0`（OpenAPI、JSON Schema、Go 模型、错误码/字段/枚举/端点冻结不变）/ 当前 docs-only tag `contract-v1.5.1`（wire 与 `contract-v1.5.0` 字节一致，无 schema/API/模型语义变更）；`v1.1` 仅指 Emergency CA 等后续产品里程碑，不是契约版本号（“S12 可作为 v1.1”为废弃表述）。下游 CA/Linux/Windows 仓库只使用冻结契约字段；下游 pin/契约副本/golden 同步到 `contract-v1.5.1` 由 S13 T149 完成。
+版本基线的唯一规范表见 [docs/CONTRACT-VERSION.md §1](docs/CONTRACT-VERSION.md#1-当前冻结版本)：产品 `v1.0.0`（含 S12 BreakGlass）/ wire `contract-v1.5.0`（OpenAPI、JSON Schema、Go 模型、错误码/字段/枚举/端点冻结不变）/ 当前 docs-only tag `contract-v1.5.2`（分阶段性能基线 S0–S4、当前目标 S2 50,000 设备；wire 与 `contract-v1.5.0` 字节一致，无 schema/API/模型语义变更）；`v1.1` 仅指 Emergency CA 等后续产品里程碑，不是契约版本号（“S12 可作为 v1.1”为废弃表述）。下游 CA/Linux/Windows 仓库只使用冻结契约字段；下游 pin/契约副本/golden 同步到 `contract-v1.5.2` 由 S13 T159（wuyuzaddd/ssh-ca-center#179）完成。
 
 ## 文档导航
 
@@ -44,7 +44,7 @@ python3 scripts/test_check_downstream_sync.py
 cd models/go && gofmt -l . && go vet ./... && go test ./...
 ```
 
-本地运行使用 CPU 受限 wrapper（`scripts/agent-test.sh`）；GitHub Actions 不做人工 CPU 限制。`validate_contract.py` 校验 schema 样例/反例与 OpenAPI；`check_links.py` 校验文档相对链接；`check_docs_baseline.py` 校验 docs-only 版本表/规范文档结构化内容，并用内嵌 SHA-256 清单验证 wire 文件与 `contract-v1.5.0` 字节一致；`test_check_docs_baseline.py` 回归验证 wire 改动会失败。下游跨仓库副本/pin 检查使用 `python3 scripts/check_downstream_sync.py`（由 T149 同步）；`test_check_downstream_sync.py` 回归验证版本表解析与 fail-closed 分支。
+本地运行使用 CPU 受限 wrapper（`scripts/agent-test.sh`）；GitHub Actions 不做人工 CPU 限制。`validate_contract.py` 校验 schema 样例/反例与 OpenAPI；`check_links.py` 校验文档相对链接；`check_docs_baseline.py` 校验 docs-only 版本表/规范文档结构化内容（含 S0–S4 阶段阶梯、阶段报告规则、ZFS `/data` 环境规则），并用内嵌 SHA-256 清单验证 wire 文件与 `contract-v1.5.0` 字节一致；`test_check_docs_baseline.py` 回归验证 wire 改动或阶段/阈值/版本/环境规则错误会失败。下游跨仓库副本/pin 检查使用 `python3 scripts/check_downstream_sync.py`（由 S13 T159 同步）；`test_check_downstream_sync.py` 回归验证版本表解析与 fail-closed 分支。
 
 ## 治理与安全边界
 

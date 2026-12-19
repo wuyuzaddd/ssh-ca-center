@@ -1,6 +1,6 @@
 # 安全核对项证据（S13 / T152）
 
-> 基线：[`security-baseline.md`](security-baseline.md)（contract-v1.5.1 docs-only；wire 仍为 contract-v1.5.0）。
+> 基线：[`security-baseline.md`](security-baseline.md)（contract-v1.5.2 docs-only；wire 仍为 contract-v1.5.0）。
 > 本文件记录 T152（https://github.com/wuyuzaddd/ssh-ca-center/issues/171）对 `SEC-01`–`SEC-12` 的验证证据与已知边界；不改变 normative 基线与任何 wire 字段/端点。
 > 证据采集分支：`wuyuzaddd/ssh-cert-authority` / `wuyuzaddd/ssh-ca-center` 的 `fix/t152-s13-security-evidence`；最终 commit/PR/CI 链接记录在 T152 issue 与 S13 交接记录中。日期：2026-12-16。
 
