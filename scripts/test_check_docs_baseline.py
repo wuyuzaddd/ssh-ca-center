@@ -314,6 +314,35 @@ class CheckDocsBaselineTest(unittest.TestCase):
         perf.write_text(text, encoding="utf-8")
         self.assert_failure_mentions(self.run_gate(), "ZFS")
 
+
+    def test_wrong_ci_derived_endpoint_rates_fail(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        text = perf.read_text(encoding="utf-8")
+        old = "75 / 75 / 37.5 / 25 / 25 / 10 req/s"
+        self.assertIn(old, text)
+        perf.write_text(
+            text.replace(old, "74.25 / 74.25 / 37.125 / 24.75 / 24.75 / 9.9 req/s", 1),
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "CI derived endpoint rates")
+
+    def test_negated_nas_statement_passes(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8") + "\n不需要使用 NAS；不得要求使用 NAS。\n",
+            encoding="utf-8",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_old_200k_blocking_prose_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8") + "\n200,000 设备是发布阻断门槛。\n",
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "stale 200k blocking prose")
+
     def test_old_ci_200k_profile_fails(self) -> None:
         perf = self.repo / "docs/performance-baseline.md"
         text = perf.read_text(encoding="utf-8")

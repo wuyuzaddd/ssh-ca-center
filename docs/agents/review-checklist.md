@@ -9,7 +9,7 @@ Use two independent axes (Standards + Spec) on the integration diff. Fix tickets
 - Error mapping is stable and does not leak secrets/internal details.
 - Tests are deterministic, isolate clocks/timers/network, clean up temp state, and cover failure paths.
 - Docs/TODO/version references stay consistent; contract copies stay byte-identical; docs-only releases keep wire files byte-identical and pass `scripts/check_docs_baseline.py`.
-- 性能敏感变更（签发/签名、持久化/事务、审计链/导出、bundle/KRL/ETag、认证/token 路径、压测 harness）重跑或引用 `docs/performance-baseline.md` 的适当 profile/阶段，按阶段报告规则记录证据与存储/环境偏差；不得自行下调阈值，任何阈值/阶段调整须用户批准的 docs-only 契约修订。
+- Performance-sensitive changes (issuance/signing, persistence/transactions, audit chain/export, bundle/KRL/ETag, auth/token paths, load harness) must rerun or cite the appropriate `docs/performance-baseline.md` profile/stage, record evidence and storage/environment deviations per the stage-report rules, and must not lower thresholds unilaterally; any threshold/stage adjustment requires a user-approved docs-only contract revision.
 
 ## Spec axis
 

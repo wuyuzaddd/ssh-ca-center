@@ -758,15 +758,33 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
     for bad_pattern, bad_label in [
         (r"专用\s*SMB\s*NAS", "mandatory SMB NAS wording"),
         (r"NAS\s*只存放", "mandatory NAS artifact storage wording"),
-        (
-            r"(?:必须|需要|要求)[^\n。；]{0,30}(?:使用|依赖|写入|存放|归档)[^\n。；]{0,20}NAS",
-            "mandatory NAS requirement",
-        ),
         (r"(?:必须|必跑)[^\n]{0,25}(?:全量|full)\s*profile", "stale mandatory full-profile wording"),
         (r"(?:全量|full)\s*profile[^\n]{0,25}(?:必跑|必须|不得)", "stale mandatory full-profile wording"),
     ]:
         if re.search(bad_pattern, text):
             fail(failures, f"{rel}: forbidden stale wording: {bad_label}")
+
+    # Affirmative mandatory-NAS wording fails, but negated wording such as
+    # "不需要使用 NAS" / "不得要求使用 NAS" is compatible and must pass.
+    for match in re.finditer(
+        r"(?:必须|需要|要求)[^\n。；]{0,30}(?:使用|依赖|写入|存放|归档)[^\n。；]{0,20}NAS",
+        text,
+    ):
+        prefix = text[max(0, match.start() - 8) : match.start()]
+        if re.search(r"(?:不|不得|禁止|无需|不需|非|无)\S{0,3}$", prefix):
+            continue
+        fail(failures, f"{rel}: forbidden stale wording: mandatory NAS requirement")
+
+    # Reject prose that still makes 200,000 devices a blocking release gate;
+    # explicitly non-blocking/legacy wording is allowed.
+    for match in re.finditer(
+        r"(?:200,000|200000|20\s*万)[^\n。；]{0,30}(?:必须|需要|要求|阻断|必跑|强制|门槛)",
+        text,
+    ):
+        snippet = match.group(0)
+        if any(neg in snippet for neg in ("非阻断", "不阻断", "不得", "不再", "无需", "不自动", "不作为")):
+            continue
+        fail(failures, f"{rel}: forbidden stale wording: stale 200k blocking prose")
 
     storage = find_table(text, ("执行环境", "本地存储要求"))
     if storage is None:
@@ -845,11 +863,14 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"0\.5\s*GiB", "CI temp <= 0.5 GiB"),
             (r"1,237\.5\s*events/s", "CI audit throughput floor 1,237.5 events/s"),
             (r"99\.9%", "CI success rate threshold"),
+            (r"75\s*/\s*75\s*/\s*37\.5\s*/\s*25\s*/\s*25\s*/\s*10\s*req/s", "CI derived endpoint rates 75/75/37.5/25/25/10"),
         ]:
             require_regex(failures, rel, ci, pattern, label)
         for stale_pattern in (r"200,000", r"20\s*万"):
             if re.search(stale_pattern, ci):
                 fail(failures, f"{rel}: CI scale profile must not use stale 200,000-device scale")
+        if re.search(r"74\.25|37\.125|24\.75|9\.9\s*req/s", ci):
+            fail(failures, f"{rel}: CI derived endpoint rates must be 75/75/37.5/25/25/10 req/s")
 
     pr = section_body(text, r"^2\.3\s+PR CI 轻量 smoke")
     if pr is not None:
