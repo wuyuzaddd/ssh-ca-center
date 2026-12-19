@@ -782,7 +782,16 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
         text,
     ):
         snippet = match.group(0)
-        if any(neg in snippet for neg in ("非阻断", "不阻断", "不得", "不再", "无需", "不自动", "不作为")):
+        prefix = text[max(0, match.start() - 12) : match.start()]
+        if re.search(r"(?:不|不得|不要求|不需要|并非|不是|无需|无|未|禁止)[^\n。；]{0,6}$", prefix):
+            continue
+        if any(
+            neg in snippet
+            for neg in (
+                "非阻断", "不阻断", "不得", "不再", "无需", "不自动", "不作为",
+                "不是", "不要求", "并非",
+            )
+        ):
             continue
         fail(failures, f"{rel}: forbidden stale wording: stale 200k blocking prose")
 

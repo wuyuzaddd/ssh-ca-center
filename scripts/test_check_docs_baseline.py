@@ -343,6 +343,16 @@ class CheckDocsBaselineTest(unittest.TestCase):
         )
         self.assert_failure_mentions(self.run_gate(), "stale 200k blocking prose")
 
+    def test_negated_200k_prose_passes(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8")
+            + "\n不得要求 200,000 设备必须通过；200,000 设备不是阻断门槛。\n",
+            encoding="utf-8",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
     def test_old_ci_200k_profile_fails(self) -> None:
         perf = self.repo / "docs/performance-baseline.md"
         text = perf.read_text(encoding="utf-8")
