@@ -23,7 +23,9 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-TAG_RE = re.compile(r"\|\s*契约 tag\s*\|\s*`?(contract-v[0-9]+\.[0-9]+\.[0-9]+)`?\s*\|")
+CONTRACT_TAG_RE = re.compile(r"`?(contract-v[0-9]+\.[0-9]+\.[0-9]+)`?")
+TABLE_ROW_RE = re.compile(r"^\s*\|.*\|\s*$")
+TABLE_SEPARATOR_CELL_RE = re.compile(r"^:?-{3,}:?$")
 REF_RE = re.compile(
     r"repository:\s*wuyuzaddd/ssh-ca-center\b[\s\S]{0,220}?\bref:\s*([A-Za-z0-9._:-]+)"
 )
@@ -31,6 +33,89 @@ GOLDEN_KEYS = (
     "break_glass_activation_succeeded_fields",
     "break_glass_activation_failed_fields",
 )
+
+
+def plain(cell: str) -> str:
+    return re.sub(r"[`*]", "", cell).strip()
+
+
+def parse_tables(text: str) -> list[list[list[str]]]:
+    tables: list[list[list[str]]] = []
+    current: list[list[str]] | None = None
+    for line in text.splitlines():
+        if not TABLE_ROW_RE.match(line):
+            current = None
+            continue
+        cells = [cell.strip() for cell in line.strip()[1:-1].split("|")]
+        normalized = [cell.replace(" ", "") for cell in cells]
+        if any(normalized) and all(
+            TABLE_SEPARATOR_CELL_RE.match(cell) for cell in normalized if cell
+        ):
+            continue
+        if current is None:
+            current = []
+            tables.append(current)
+        current.append(cells)
+    return tables
+
+
+def single_contract_tag(raw_value: str) -> str | None:
+    """Return the sole contract tag in a cell, rejecting contradictory tags."""
+    matches = CONTRACT_TAG_RE.findall(raw_value)
+    if not matches or len(set(matches)) != 1:
+        return None
+    return matches[0]
+
+
+def parse_contract_version_table(
+    text: str,
+) -> tuple[str, bool, str | None] | None:
+    """Read the canonical 项目/值 table from docs/CONTRACT-VERSION.md.
+
+    Returns (contract tag, docs-only marker, wire baseline tag). Both the
+    legacy `契约 tag` row and the docs-only `契约 tag（文档发布）` row are
+    accepted; unrelated prose/tag mentions are ignored. Rows containing
+    contradictory contract tags are rejected.
+    """
+    table: list[list[str]] | None = None
+    for candidate in parse_tables(text):
+        if not candidate:
+            continue
+        header = [plain(cell).lower() for cell in candidate[0]]
+        if "项目" in header and "值" in header:
+            table = candidate
+            break
+    if table is None:
+        return None
+
+    tag: str | None = None
+    docs_only = False
+    wire_baseline: str | None = None
+    for row in table[1:]:
+        if len(row) < 2:
+            continue
+        key = plain(row[0])
+        raw_value = row[1]
+        value = plain(raw_value)
+        if re.search(r"契约\s*tag", key):
+            row_tag = single_contract_tag(raw_value)
+            if row_tag is None or (tag is not None and tag != row_tag):
+                return None
+            tag = row_tag
+            if "文档发布" in key or re.search(
+                r"(?<![A-Za-z0-9-])docs-only(?![A-Za-z0-9-])", value
+            ):
+                docs_only = True
+        elif re.search(r"wire\s*契约基线", key):
+            row_baseline = single_contract_tag(raw_value)
+            if row_baseline is None or (
+                wire_baseline is not None and wire_baseline != row_baseline
+            ):
+                return None
+            wire_baseline = row_baseline
+    if tag is None:
+        return None
+    return tag, docs_only, wire_baseline
 
 
 def fail(failures: list[str], message: str) -> None:
@@ -163,12 +248,28 @@ def main() -> int:
 
     failures: list[str] = []
     version_text = (ROOT / "docs/CONTRACT-VERSION.md").read_text(encoding="utf-8")
-    match = TAG_RE.search(version_text)
-    if not match:
+    parsed = parse_contract_version_table(version_text)
+    if parsed is None:
         print("FAILED: cannot read 契约 tag from docs/CONTRACT-VERSION.md", file=sys.stderr)
         return 1
-    tag = match.group(1)
-    print(f"Contract tag: {tag}")
+    tag, docs_only, wire_baseline = parsed
+    if docs_only and wire_baseline is None:
+        print(
+            "FAILED: docs-only 契约 tag row requires wire 契约基线 row in "
+            "docs/CONTRACT-VERSION.md",
+            file=sys.stderr,
+        )
+        return 1
+    if docs_only and wire_baseline == tag:
+        print(
+            "FAILED: docs-only 契约 tag must not equal wire 契约基线 in "
+            "docs/CONTRACT-VERSION.md",
+            file=sys.stderr,
+        )
+        return 1
+    print(f"Contract tag: {tag}{' (docs-only)' if docs_only else ''}")
+    if wire_baseline is not None:
+        print(f"Wire baseline: {wire_baseline}")
 
     schemas, examples = schema_and_examples(ROOT)
     repos_root = args.repos_root.resolve()

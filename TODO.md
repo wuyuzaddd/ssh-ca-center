@@ -25,7 +25,7 @@
 - [ ] **A 侧转发取证 agent**
   - v1 由 GUI 声明 `TransportHop_*`，CA 标记未验证，依赖 A 的 sshd 日志后关联。
   - 后续在 TransportHop 部署轻量 agent，签名转发事件，CA 用 `TransportHop_Session_ID` 关联。
-- [ ] **Emergency CA（v1.1 可选，不在 v1.5/v1）**
+- [ ] **Emergency CA（产品 v1.1 里程碑可选，不在 v1.5/v1；非契约版本号）**
   - 可选后续，不进入 v1.5/v1，不提供任何端点；需单独契约/tag。
   - 离线 HSM/智能卡私钥，可选举 Shamir k-of-n。
   - 仅在 BreakGlass 缓存过期/未覆盖目标时启用；双人物理授权；TTL ≤ 15 分钟。
@@ -35,7 +35,7 @@
   - v1 审计事件写入 CA 存储并支持批量导出。
   - 后续补 S3 Object Lock、Splunk/Elastic/ClickHouse 连接器。
 - [ ] **负载与混沌测试**
-  - 按 20 万设备、1,000 req/s 峰值、5,000 audit events/s 做压测。
+  - 按分阶段阶梯 S0 5k（250 req/s、1,250 audit events/s）→ S1 20k（500/2,500）→ **S2 50k 当前目标（1,000/5,000，3 轮均须通过）** → S3 100k（仅 S2 顺利且用户确认后）→ S4 200k legacy（非阻断 stretch）做压测；固定基线/阶段报告规则/参考环境/阈值见 [`docs/performance-baseline.md`](docs/performance-baseline.md)（contract-v1.5.2 docs-only），CA harness 与阶段报告由 S13 T154/T156 跟进。
   - 补 Postgres 故障切换、KMS 超时、bundle 刷新风暴测试。
 
 ## 待确认/待设计
@@ -48,7 +48,7 @@
 - [x] **客户端跟进（LocalGrant 与设备状态/事件）**：停止产生 approval/grant 审计事件；实现 LocalGrant 1–1440 分钟默认 15 最大 24h、锁屏/退出/重启清除、auto-sign 二次确认+再认证、解锁/恢复再认证；接入 `GET /v1/devices/{device_uuid}` 与 `/events`（乐观刷新/生命周期展示）。（2026-12-15 S11，Linux 侧已完成；Windows/Android 侧随后续客户端里程碑落地）
 - [x] **CA 跟进（BreakGlass entitlement 与激活审计）**：已实现 `POST/GET/POST revoke /v1/break-glass/entitlements`（adminToken+`Idempotency-Key`、设备 Subject 自读或 admin 查询、未知/不匹配 404）、entitlement 持久化/幂等回放/`SCHEDULED|ACTIVE|EXPIRED|REVOKED` 状态推导、窗口≤15d 与字段校验；实现新错误码 `BREAK_GLASS_ENTITLEMENT_*` / `BREAK_GLASS_TARGET_NOT_ALLOWED`；实现 `BREAK_GLASS_CACHE` 签发/6h 续期（复用 `POST /v1/certificates`，`required_approvals` 不阻塞、受 policy `break_glass_allowed` 与 entitlement 约束、`not_after <= entitlement.not_after`）、entitlement 撤销未过期缓存证书进 KRL、过期停续期；接收并校验单个 `BREAK_GLASS_ACTIVATION` 审计事件（条件字段、`EventTime <= RecordedAt <= batch.sent_at` 事件级 `VALIDATION_FAILED`）；记录内部管理审计但不新增 v1.5 AuditEvent。（2026-12-16 S12，T133/T134/T135）
 - [x] **客户端跟进（BreakGlass 缓存与离线激活）**：Linux daemon/CLI、Windows Core/App、Linux Avalonia GUI 均实现专用应急密钥受保护存储、加密缓存、`IssuedCertificate.break_glass_entitlement_id` 处理、在线首次签发与 6h 续期、24h 本地再认证、离线激活 UI/CLI（本地再认证 + reason + 显式确认）并仅产生本地 `BREAK_GLASS_ACTIVATION` 成功/失败单事件及联网补传、设备撤销 `clear_break_glass_cache`；客户端不产生 approval/grant 审计。Android 后置；真实 CA/客户端人工验收门禁见各端文档与 S12 handoff。（2026-12-16 S12，T136/T137/T138/T139）
-- [ ] **Emergency CA v1.1 可选后续**：明确不在 v1.5/v1 启用、无端点；若未来启用需单独契约/tag（离线 HSM/智能卡、Shamir k-of-n、双人物理授权、仅缓存过期/未覆盖目标时启用、TTL ≤ 15 分钟）。独立后续票，不属于 S12 交付。
+- [ ] **Emergency CA 产品 v1.1 里程碑可选后续（非契约版本号）**：明确不在 v1.5/v1 启用、无端点；若未来启用需单独契约/tag（离线 HSM/智能卡、Shamir k-of-n、双人物理授权、仅缓存过期/未覆盖目标时启用、TTL ≤ 15 分钟）。独立后续票，不属于 S12 交付。
 - [ ] **macOS 客户端**：S11 不修改 macOS app，macOS CI 仍为手动触发（`run_macos=true`），不要求默认 CI 绿。
 - [ ] **真实目标机 sshd 人工验收**：CI 已显式执行本地临时 sshd 的真实 ssh/agent/`CertificateFile` 用例并在 SKIP 时失败；仍需在真实目标机上完成一次人工端到端验收。
 - [ ] KRL 自动生成与分发 SLA、CA key 轮换自动化的触发条件。
@@ -62,6 +62,8 @@
 
 ## 工程化事项
 
+- [x] S13 契约 v1.5.1 docs-only 基线：统一版本术语（唯一规范表见 `docs/CONTRACT-VERSION.md` §1）；发布 `docs/audit-chain-and-export.md`、`docs/security-baseline.md`、`docs/performance-baseline.md`、`docs/release-and-deployment.md`、`docs/README.md` 与顶层 `README.md`；新增 `scripts/check_docs_baseline.py`/`scripts/test_check_docs_baseline.py` 与合并后在合并提交上创建的 annotated tag `contract-v1.5.1`；wire 文件保持不变。（2026-12-16 S13 T146）
+- [x] S13 契约 v1.5.2 docs-only 分阶段性能基线修订（T158 / wuyuzaddd/ssh-ca-center#178，2026-12-19 用户批准）：`docs/performance-baseline.md` 定义 S0 5k → S1 20k → S2 50k（当前目标，1,000 req/s/5,000 events/s，3 轮）→ S3 100k（S2 顺利且用户确认）→ S4 200k legacy 非阻断 stretch，显式混合负载算术、CI 50k profile、本地 ZFS `/data` 无 NAS 环境规则、阶段报告/调整规则；阈值不变；更新版本表/索引/校验脚本与负例测试；wire 与 `contract-v1.5.0` 字节一致；合并后在合并提交上创建 annotated tag `contract-v1.5.2`；下游同步由 T159（wuyuzaddd/ssh-ca-center#179）完成。
 - [x] 用 OpenAPI 生成 Go/C#/Kotlin 客户端类型，禁止手写多套字段：Go/C# 固定版本生成命令已写入 `docs/CONTRACT-VERSION.md`；本仓库仍保留契约映射模型用于文档。（2026-12-09 S0）
 - [ ] Kotlin/Android 契约类型生成：待 S14 选定 SSH/序列化库与 Android 工程后补齐，禁止提前手写临时 DTO。
 - [ ] 下游仓库接入生成类型，并在 CI 增加“重新生成无差异”门禁（CA、Windows、Linux；Android 后置）。
