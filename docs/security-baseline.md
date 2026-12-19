@@ -1,6 +1,6 @@
-# 安全基线与核对项（v1.0.0 / contract-v1.5.1）
+# 安全基线与核对项（v1.0.0 / contract-v1.5.2）
 
-> 版本基线：以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准（本文随 docs-only `contract-v1.5.1` 发布，不改变 wire 契约与错误码）。
+> 版本基线：以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准（本文随 docs-only `contract-v1.5.2` 发布，不改变 wire 契约与错误码；wire 仍为 `contract-v1.5.0`）。
 > 本文澄清既有安全语义，**不改变** `api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 或错误码。实现与验收必须以此作为共同基线；具体证据由 S13 安全验证票（T152）和 QA/发布记录引用核对。
 
 ## 1. 传输与认证边界

@@ -35,7 +35,7 @@
   - v1 审计事件写入 CA 存储并支持批量导出。
   - 后续补 S3 Object Lock、Splunk/Elastic/ClickHouse 连接器。
 - [ ] **负载与混沌测试**
-  - 按 20 万设备、1,000 req/s 峰值、5,000 audit events/s 做压测；固定基线/参考环境/阈值见 [`docs/performance-baseline.md`](docs/performance-baseline.md)（contract-v1.5.1），CA harness 与验收由 S13 T154 实现。
+  - 按分阶段阶梯 S0 5k（250 req/s、1,250 audit events/s）→ S1 20k（500/2,500）→ **S2 50k 当前目标（1,000/5,000，3 轮均须通过）** → S3 100k（仅 S2 顺利且用户确认后）→ S4 200k legacy（非阻断 stretch）做压测；固定基线/阶段报告规则/参考环境/阈值见 [`docs/performance-baseline.md`](docs/performance-baseline.md)（contract-v1.5.2 docs-only），CA harness 与阶段报告由 S13 T154/T156 跟进。
   - 补 Postgres 故障切换、KMS 超时、bundle 刷新风暴测试。
 
 ## 待确认/待设计
@@ -63,6 +63,7 @@
 ## 工程化事项
 
 - [x] S13 契约 v1.5.1 docs-only 基线：统一版本术语（唯一规范表见 `docs/CONTRACT-VERSION.md` §1）；发布 `docs/audit-chain-and-export.md`、`docs/security-baseline.md`、`docs/performance-baseline.md`、`docs/release-and-deployment.md`、`docs/README.md` 与顶层 `README.md`；新增 `scripts/check_docs_baseline.py`/`scripts/test_check_docs_baseline.py` 与合并后在合并提交上创建的 annotated tag `contract-v1.5.1`；wire 文件保持不变。（2026-12-16 S13 T146）
+- [x] S13 契约 v1.5.2 docs-only 分阶段性能基线修订（T158 / wuyuzaddd/ssh-ca-center#178，2026-12-19 用户批准）：`docs/performance-baseline.md` 定义 S0 5k → S1 20k → S2 50k（当前目标，1,000 req/s/5,000 events/s，3 轮）→ S3 100k（S2 顺利且用户确认）→ S4 200k legacy 非阻断 stretch，显式混合负载算术、CI 50k profile、本地 ZFS `/data` 无 NAS 环境规则、阶段报告/调整规则；阈值不变；更新版本表/索引/校验脚本与负例测试；wire 与 `contract-v1.5.0` 字节一致；合并后在合并提交上创建 annotated tag `contract-v1.5.2`；下游同步由 T159（wuyuzaddd/ssh-ca-center#179）完成。
 - [x] 用 OpenAPI 生成 Go/C#/Kotlin 客户端类型，禁止手写多套字段：Go/C# 固定版本生成命令已写入 `docs/CONTRACT-VERSION.md`；本仓库仍保留契约映射模型用于文档。（2026-12-09 S0）
 - [ ] Kotlin/Android 契约类型生成：待 S14 选定 SSH/序列化库与 Android 工程后补齐，禁止提前手写临时 DTO。
 - [ ] 下游仓库接入生成类型，并在 CI 增加“重新生成无差异”门禁（CA、Windows、Linux；Android 后置）。

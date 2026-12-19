@@ -613,7 +613,7 @@ SSH 证书的 Principal 是**授权主体**（目标账号），不是设备身�
 - **日志**：审计事件落盘后进入不可变存储（WORM/对象锁），哈希链 `Prev_Record_Hash`/`Record_Hash`、导出与离线验签遵循 [`audit-chain-and-export.md`](audit-chain-and-export.md)（服务端生成字段）；禁止在日志/响应/审计记录中写入私钥、Bearer/enrollment token、KMS 凭据或其他敏感材料。
 - **最小权限**：网络请求处理与 root 信任链更新分离为两个 systemd 单元；helper 只接受已签名/已校验的候选文件。
 - **速率限制**：按设备、账号、目标三维限流；异常 TTL、频繁目标切换触发风险标记。
-- **基线文档**：认证/CSRF/私钥/日志/fail-closed/内部 `/healthz`·`/readyz`·`/metrics` 见 [`security-baseline.md`](security-baseline.md)；20 万设备/1,000 req/s/5,000 audit events/s 与 ETag/304 性能验收见 [`performance-baseline.md`](performance-baseline.md)；跨组件发布/部署职责见 [`release-and-deployment.md`](release-and-deployment.md) 与 [`README.md`](README.md)。
+- **基线文档**：认证/CSRF/私钥/日志/fail-closed/内部 `/healthz`·`/readyz`·`/metrics` 见 [`security-baseline.md`](security-baseline.md)；分阶段性能验收阶梯 S0–S4（当前目标 S2 50,000 设备/1,000 req/s/5,000 audit events/s，S4 200,000 legacy 非阻断 stretch）与 ETag/304 见 [`performance-baseline.md`](performance-baseline.md)；跨组件发布/部署职责见 [`release-and-deployment.md`](release-and-deployment.md) 与 [`README.md`](README.md)。
 
 ---
 
@@ -656,7 +656,7 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | [`docs/CONTRACT-VERSION.md`](CONTRACT-VERSION.md) | 冻结版本、兼容规则、下游生成/同步命令、变更摘要 |
 | [`docs/audit-chain-and-export.md`](audit-chain-and-export.md) | 审计哈希链预像、投影版本、WORM 导出、批成员完整性与离线验签规范 |
 | [`docs/security-baseline.md`](security-baseline.md) | mTLS/enrollment 例外、token claims/过期/重放、CSRF、私钥/日志、fail-closed 与安全核对项 |
-| [`docs/performance-baseline.md`](performance-baseline.md) | 性能/容量验收 profile、参考环境、测量方法与通过阈值 |
+| [`docs/performance-baseline.md`](performance-baseline.md) | 分阶段 S0–S4 性能/容量验收阶梯（当前目标 S2 50k）、混合负载算术、ZFS `/data` 环境、硬断言与阶段报告规则 |
 | [`docs/release-and-deployment.md`](release-and-deployment.md) | 跨组件发布、部署拓扑、运维边界、CI 与人工验收门禁 |
 | [`schemas/common.schema.json`](../schemas/common.schema.json) | 公共类型（UUID、IP、设备、应用上下文、断言） |
 | [`schemas/audit-context.schema.json`](../schemas/audit-context.schema.json) | 请求内审计上下文（含直连/跳板条件约束） |
@@ -677,7 +677,7 @@ check-jsonschema --schemafile schemas/audit-event.schema.json schemas/examples/a
 | [`schemas/examples/`](../schemas/examples/) | 合法/非法样例，用于 CI 校验 |
 | [`scripts/validate_contract.py`](../scripts/validate_contract.py) | 契约 CI：Schema 样例、反例、OpenAPI 校验 |
 | [`scripts/check_links.py`](../scripts/check_links.py) | 文档相对链接检查 |
-| [`scripts/check_docs_baseline.py`](../scripts/check_docs_baseline.py) | docs-only 版本表/规范文档结构化校验与 wire 文件 `contract-v1.5.0` SHA-256 基线校验 |
+| [`scripts/check_docs_baseline.py`](../scripts/check_docs_baseline.py) | docs-only 版本表/规范文档结构化校验（含 S0–S4 阶段阶梯、阶段报告规则、ZFS `/data` 环境）与 wire 文件 `contract-v1.5.0` SHA-256 基线校验 |
 | [`.github/workflows/contract-ci.yml`](../.github/workflows/contract-ci.yml) | 契约仓库 CI：契约校验、gofmt、go vet/test、链接检查 |
 | [`GLOSSARY.md`](../GLOSSARY.md) | 领域术语：Subject / Initiator / Approver / TransportHop / LocalGrant |
 | [`TODO.md`](../TODO.md) | 后续版本能力、待确认设计与工程化事项 |

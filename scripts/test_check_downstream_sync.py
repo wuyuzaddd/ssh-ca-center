@@ -77,13 +77,13 @@ class ParseContractVersionTableTest(unittest.TestCase):
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |
+| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |
 | wire 契约基线 | `contract-v1.5.0`（OpenAPI/Schema/Go 模型无变化） |
 | 产品发布基线 | `v1.0.0`（wire `contract-v1.5.0`，含 S12 BreakGlass） |
 """
         self.assertEqual(
             sync.parse_contract_version_table(text),
-            ("contract-v1.5.1", True, "contract-v1.5.0"),
+            ("contract-v1.5.2", True, "contract-v1.5.0"),
         )
 
     def test_missing_or_malformed_tag_fails(self) -> None:
@@ -99,7 +99,7 @@ class ParseContractVersionTableTest(unittest.TestCase):
         text = """| 项目 | 值 |
 |---|---|
 | 契约 tag | `contract-v1.5.0` |
-| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |
+| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |
 | wire 契约基线 | `contract-v1.5.0` |
 """
         self.assertIsNone(sync.parse_contract_version_table(text))
@@ -107,7 +107,7 @@ class ParseContractVersionTableTest(unittest.TestCase):
     def test_contradictory_extra_tag_in_tag_cell_fails(self) -> None:
         text = """| 项目 | 值 |
 |---|---|
-| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only，替代 `contract-v1.5.2`） |
+| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only，替代 `contract-v1.5.3`） |
 | wire 契约基线 | `contract-v1.5.0` |
 """
         self.assertIsNone(sync.parse_contract_version_table(text))
@@ -115,7 +115,7 @@ class ParseContractVersionTableTest(unittest.TestCase):
     def test_contradictory_extra_tag_in_wire_baseline_cell_fails(self) -> None:
         text = """| 项目 | 值 |
 |---|---|
-| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |
+| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |
 | wire 契约基线 | `contract-v1.5.0`（非 `contract-v1.4.0`） |
 """
         self.assertIsNone(sync.parse_contract_version_table(text))
@@ -123,12 +123,12 @@ class ParseContractVersionTableTest(unittest.TestCase):
     def test_repeated_identical_tag_in_same_cell_parses(self) -> None:
         text = """| 项目 | 值 |
 |---|---|
-| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only，wire 仍为 `contract-v1.5.1`） |
-| wire 契约基线 | `contract-v1.5.1` |
+| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only，wire 仍为 `contract-v1.5.2`） |
+| wire 契约基线 | `contract-v1.5.2` |
 """
         self.assertEqual(
             sync.parse_contract_version_table(text),
-            ("contract-v1.5.1", True, "contract-v1.5.1"),
+            ("contract-v1.5.2", True, "contract-v1.5.2"),
         )
 
 
@@ -167,7 +167,7 @@ class MainFailClosedTest(unittest.TestCase):
     def test_docs_only_without_wire_baseline_fails(self) -> None:
         write_version_table(
             self.repo,
-            "| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |\n",
+            "| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |\n",
         )
         result = self.run_checker()
         self.assertNotEqual(result.returncode, 0)
@@ -176,8 +176,8 @@ class MainFailClosedTest(unittest.TestCase):
     def test_docs_only_equal_to_wire_baseline_fails(self) -> None:
         write_version_table(
             self.repo,
-            "| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |\n"
-            "| wire 契约基线 | `contract-v1.5.1` |\n",
+            "| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |\n"
+            "| wire 契约基线 | `contract-v1.5.2` |\n",
         )
         result = self.run_checker()
         self.assertNotEqual(result.returncode, 0)
