@@ -383,6 +383,8 @@ class CheckDocsBaselineTest(unittest.TestCase):
         for needle in (
             "contract-v1.5.3",
             "VMware Workstation",
+            "testVM",
+            "VMware 25",
             "16 个逻辑 x86_64 vCPU",
             "16 GiB RAM",
             "无 swap",
@@ -406,6 +408,8 @@ class CheckDocsBaselineTest(unittest.TestCase):
         contract = (self.repo / "docs/CONTRACT-VERSION.md").read_text(encoding="utf-8")
         for needle in (
             "`contract-v1.5.3`（docs-only）",
+            "testVM",
+            "VMware 25",
             "wire 契约基线 | `contract-v1.5.0`",
             "2026-12-20",
             "wuyuzaddd/ssh-ca-center#187",
@@ -416,6 +420,56 @@ class CheckDocsBaselineTest(unittest.TestCase):
             self.assertIn(needle, contract)
         result = self.run_gate()
         self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_v153_summary_requires_approved_vm_identity_and_version(self) -> None:
+        contract = self.repo / "docs/CONTRACT-VERSION.md"
+        base = contract.read_text(encoding="utf-8")
+        cases = [
+            ("testVM", "otherVM", "v1.5.3 approved test VM identity testVM"),
+            ("VMware 25", "VMware 24", "v1.5.3 VMware version 25"),
+        ]
+        for old, new, expected in cases:
+            with self.subTest(old=old):
+                self.assertIn(old, base)
+                contract.write_text(base.replace(old, new), encoding="utf-8")
+                self.assert_failure_mentions(self.run_gate(), expected)
+        contract.write_text(base, encoding="utf-8")
+
+    def test_table_column_count_and_delimiter_validation_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        base = perf.read_text(encoding="utf-8")
+        header = "| 阶段 | 定位/门禁 | 已注册设备 | 至少 Subject | 至少 Target | 总 HTTP req/s | 审计 events/s | 批次大小 | 审计 POST req/s | 交互总 req/s | 交互端点速率（30:30:15:10:10:4） | Warmup | 测量 | 轮次 |"
+        delimiter = "|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|"
+        self.assertIn(header, base)
+        self.assertIn(delimiter, base)
+        cases = [
+            (
+                delimiter,
+                delimiter.replace("|---:|---:|", "|---:|", 1),
+                "table delimiter has 13 columns, expected 14",
+            ),
+            (
+                delimiter,
+                delimiter.replace("|---|", "|--x|", 1),
+                "malformed or missing table delimiter row",
+            ),
+            (
+                "| 30 s | 120 s | 1 |",
+                "| 30 s | 120 s |",
+                "table row has 13 columns, expected 14",
+            ),
+            (
+                " | 测量 | 轮次 |",
+                " | 轮次 |",
+                "table delimiter has 14 columns, expected 13",
+            ),
+        ]
+        for old, new, expected in cases:
+            with self.subTest(expected=expected):
+                self.assertIn(old, base)
+                perf.write_text(base.replace(old, new, 1), encoding="utf-8")
+                self.assert_failure_mentions(self.run_gate(), expected)
+        perf.write_text(base, encoding="utf-8")
 
     def test_legacy_data_zfs_compatibility_accepted(self) -> None:
         perf = self.repo / "docs/performance-baseline.md"
@@ -441,6 +495,8 @@ class CheckDocsBaselineTest(unittest.TestCase):
         base = perf.read_text(encoding="utf-8")
         cases = [
             ("VMware Workstation", "KVM", "VMware Workstation reference VM"),
+            ("testVM", "otherVM", "approved test VM identity testVM"),
+            ("VMware 25", "VMware 24", "VMware version 25"),
             ("16 GiB RAM", "32 GiB RAM", "16 GiB RAM"),
             ("无 swap", "启用 swap", "no swap"),
             ("0.627 ms", "9.999 ms", "IO probe 4 KiB fsync p50"),

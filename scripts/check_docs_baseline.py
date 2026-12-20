@@ -257,6 +257,18 @@ def section_body(text: str, heading_pattern: str) -> str | None:
     return None
 
 
+def split_table_cells(line: str) -> list[str]:
+    stripped = line.strip()
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", stripped[1:-1])]
+
+
+def is_separator_cells(cells: list[str]) -> bool:
+    normalized = [cell.replace(" ", "") for cell in cells]
+    return bool(normalized) and all(
+        cell and SEP_CELL_RE.match(cell) for cell in normalized
+    )
+
+
 def parse_tables(text: str) -> list[list[list[str]]]:
     tables: list[list[list[str]]] = []
     current: list[list[str]] | None = None
@@ -264,16 +276,66 @@ def parse_tables(text: str) -> list[list[list[str]]]:
         if not TABLE_ROW_RE.match(line):
             current = None
             continue
-        stripped = line.strip()
-        cells = [cell.strip() for cell in stripped[1:-1].split("|")]
-        normalized = [cell.replace(" ", "") for cell in cells]
-        if any(normalized) and all(SEP_CELL_RE.match(cell) for cell in normalized if cell):
+        cells = split_table_cells(line)
+        if is_separator_cells(cells):
             continue
         if current is None:
             current = []
             tables.append(current)
         current.append(cells)
     return tables
+
+
+def validate_tables(rel: str, text: str, failures: list[str]) -> None:
+    """Every Markdown table must have matching header/delimiter/data cell counts."""
+    lines = text.splitlines()
+    index = 0
+    in_fence = False
+    while index < len(lines):
+        stripped = lines[index].strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            index += 1
+            continue
+        if in_fence or not TABLE_ROW_RE.match(lines[index]):
+            index += 1
+            continue
+        start = index
+        block: list[tuple[int, str]] = []
+        while index < len(lines) and TABLE_ROW_RE.match(lines[index]):
+            block.append((index + 1, lines[index]))
+            index += 1
+        if len(block) < 2:
+            fail(
+                failures,
+                f"{rel}:{start + 1}: table missing header/delimiter rows",
+            )
+            continue
+        header_no, header_line = block[0]
+        delimiter_no, delimiter_line = block[1]
+        header_cells = split_table_cells(header_line)
+        delimiter_cells = split_table_cells(delimiter_line)
+        if not is_separator_cells(delimiter_cells):
+            fail(
+                failures,
+                f"{rel}:{delimiter_no}: malformed or missing table delimiter row "
+                f"(header at line {header_no})",
+            )
+            continue
+        if len(delimiter_cells) != len(header_cells):
+            fail(
+                failures,
+                f"{rel}:{delimiter_no}: table delimiter has {len(delimiter_cells)} "
+                f"columns, expected {len(header_cells)} (header at line {header_no})",
+            )
+        for row_no, row_line in block[2:]:
+            row_cells = split_table_cells(row_line)
+            if len(row_cells) != len(header_cells):
+                fail(
+                    failures,
+                    f"{rel}:{row_no}: table row has {len(row_cells)} columns, "
+                    f"expected {len(header_cells)} (header at line {header_no})",
+                )
 
 
 def find_table(text: str, required_headers: tuple[str, ...]) -> list[list[str]] | None:
@@ -384,6 +446,8 @@ def check_canonical_baseline(contract_text: str, failures: list[str]) -> None:
             (r"wuyuzaddd/ssh-ca-center#187|T167", "v1.5.3 authorization ticket"),
             (r"wuyuzaddd/ssh-ca-center#188|T168", "v1.5.3 downstream sync ticket"),
             (r"VMware", "v1.5.3 VMware reference VM"),
+            (r"testVM", "v1.5.3 approved test VM identity testVM"),
+            (r"VMware(?:\s+Workstation)?\s+25", "v1.5.3 VMware version 25"),
             (r"16\s*(?:个)?\s*(?:逻辑\s*)?(?:x86_64\s*)?vCPU|16\s*vCPU", "v1.5.3 16 vCPU reference"),
             (r"16\s*GiB", "v1.5.3 16 GiB reference RAM"),
             (r"无\s*swap", "v1.5.3 no-swap reference"),
@@ -794,6 +858,8 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
     else:
         for pattern, label in [
             (r"VMware\s*Workstation", "VMware Workstation reference VM"),
+            (r"testVM", "approved test VM identity testVM"),
+            (r"VMware(?:\s+Workstation)?\s+25", "VMware version 25"),
             (r"16\s*(?:个)?\s*(?:逻辑\s*)?(?:x86_64\s*)?vCPU", "16 logical x86_64 vCPU"),
             (r"16\s*GiB\s*RAM", "16 GiB RAM"),
             (r"无\s*swap", "no swap"),
@@ -1520,6 +1586,8 @@ def validate(root: Path = ROOT) -> list[str]:
 
     for rel in REQUIRED_DOCS:
         texts[rel] = read_text(root, rel, failures)
+        if texts[rel]:
+            validate_tables(rel, texts[rel], failures)
 
     contract_text = texts.get("docs/CONTRACT-VERSION.md")
     if contract_text:
