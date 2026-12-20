@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Validate the docs-only contract-v1.5.2 release baseline and normative docs.
+"""Validate the docs-only contract-v1.5.3 release baseline and normative docs.
 
 This gate complements validate_contract.py / check_links.py. It checks:
   1. docs/CONTRACT-VERSION.md §1 declares the canonical version table
-     (docs-only tag contract-v1.5.2, wire baseline contract-v1.5.0, product
+     (docs-only tag contract-v1.5.3, wire baseline contract-v1.5.0, product
      baseline v1.0.0, OpenAPI 1.5.0) and indexes point to that canonical table;
   2. wire files (api/openapi.yaml, every file under schemas/ including
      examples/, and models/go/contracts.go) are byte-identical to the
@@ -12,11 +12,14 @@ This gate complements validate_contract.py / check_links.py. It checks:
   3. the cross-component normative docs contain the required structured
      sections, tables and identifiers for audit chain/export, security,
      performance (S0–S4 staged ladder, current S2 target, explicit mixed-load
-     arithmetic, local ZFS /data no-NAS environment, normative stage report /
-     escalation rules) and release/deployment;
+     arithmetic, VMware Linux VM reference environment with exact byte
+     budgets and legacy /data ZFS compatibility, no-NAS/path rules, normative
+     stage report / escalation rules) and release/deployment;
   4. the deprecated "S12 as v1.1" ambiguity is not reintroduced, v1.1 is
-     explicitly a product milestone rather than a contract version, and active
-     docs do not point at the stale docs-only contract-v1.5.1 baseline.
+     explicitly a product milestone rather than a contract version, active
+     docs do not point at stale docs-only contract-v1.5.1/contract-v1.5.2
+     baselines, and active performance docs do not mandate the old
+     12 vCPU / 8 GiB / 3 GiB RSS / 4 GiB / 5 GiB budgets.
 """
 
 from __future__ import annotations
@@ -29,8 +32,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 
 WIRE_BASELINE_TAG = "contract-v1.5.0"
-CURRENT_DOCS_TAG = "contract-v1.5.2"
-STALE_DOCS_TAG = "contract-v1.5.1"
+CURRENT_DOCS_TAG = "contract-v1.5.3"
+STALE_DOCS_TAGS = ("contract-v1.5.1", "contract-v1.5.2")
 
 # Current-facing docs that must not keep referencing the stale docs-only tag.
 # CONTRACT-VERSION.md §6, AGENTS.md and TODO.md retain historical entries that
@@ -254,6 +257,18 @@ def section_body(text: str, heading_pattern: str) -> str | None:
     return None
 
 
+def split_table_cells(line: str) -> list[str]:
+    stripped = line.strip()
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", stripped[1:-1])]
+
+
+def is_separator_cells(cells: list[str]) -> bool:
+    normalized = [cell.replace(" ", "") for cell in cells]
+    return bool(normalized) and all(
+        cell and SEP_CELL_RE.match(cell) for cell in normalized
+    )
+
+
 def parse_tables(text: str) -> list[list[list[str]]]:
     tables: list[list[list[str]]] = []
     current: list[list[str]] | None = None
@@ -261,16 +276,66 @@ def parse_tables(text: str) -> list[list[list[str]]]:
         if not TABLE_ROW_RE.match(line):
             current = None
             continue
-        stripped = line.strip()
-        cells = [cell.strip() for cell in stripped[1:-1].split("|")]
-        normalized = [cell.replace(" ", "") for cell in cells]
-        if any(normalized) and all(SEP_CELL_RE.match(cell) for cell in normalized if cell):
+        cells = split_table_cells(line)
+        if is_separator_cells(cells):
             continue
         if current is None:
             current = []
             tables.append(current)
         current.append(cells)
     return tables
+
+
+def validate_tables(rel: str, text: str, failures: list[str]) -> None:
+    """Every Markdown table must have matching header/delimiter/data cell counts."""
+    lines = text.splitlines()
+    index = 0
+    in_fence = False
+    while index < len(lines):
+        stripped = lines[index].strip()
+        if stripped.startswith("```"):
+            in_fence = not in_fence
+            index += 1
+            continue
+        if in_fence or not TABLE_ROW_RE.match(lines[index]):
+            index += 1
+            continue
+        start = index
+        block: list[tuple[int, str]] = []
+        while index < len(lines) and TABLE_ROW_RE.match(lines[index]):
+            block.append((index + 1, lines[index]))
+            index += 1
+        if len(block) < 2:
+            fail(
+                failures,
+                f"{rel}:{start + 1}: table missing header/delimiter rows",
+            )
+            continue
+        header_no, header_line = block[0]
+        delimiter_no, delimiter_line = block[1]
+        header_cells = split_table_cells(header_line)
+        delimiter_cells = split_table_cells(delimiter_line)
+        if not is_separator_cells(delimiter_cells):
+            fail(
+                failures,
+                f"{rel}:{delimiter_no}: malformed or missing table delimiter row "
+                f"(header at line {header_no})",
+            )
+            continue
+        if len(delimiter_cells) != len(header_cells):
+            fail(
+                failures,
+                f"{rel}:{delimiter_no}: table delimiter has {len(delimiter_cells)} "
+                f"columns, expected {len(header_cells)} (header at line {header_no})",
+            )
+        for row_no, row_line in block[2:]:
+            row_cells = split_table_cells(row_line)
+            if len(row_cells) != len(header_cells):
+                fail(
+                    failures,
+                    f"{rel}:{row_no}: table row has {len(row_cells)} columns, "
+                    f"expected {len(header_cells)} (header at line {header_no})",
+                )
 
 
 def find_table(text: str, required_headers: tuple[str, ...]) -> list[list[str]] | None:
@@ -329,7 +394,7 @@ def check_canonical_baseline(contract_text: str, failures: list[str]) -> None:
         fail(failures, f"{rel}: missing canonical version table (项目/值)")
         return
     expected_rows = [
-        (r"契约 tag.*文档发布", r"contract-v1\.5\.2", "contract-v1.5.2"),
+        (r"契约 tag.*文档发布", r"contract-v1\.5\.3", "contract-v1.5.3"),
         (r"契约 tag.*文档发布", r"docs-only", "docs-only tag marker"),
         (r"wire\s*契约基线", r"contract-v1\.5\.0", "wire baseline contract-v1.5.0"),
         (r"产品发布基线", r"v1\.0\.0", "product baseline v1.0.0"),
@@ -363,6 +428,58 @@ def check_canonical_baseline(contract_text: str, failures: list[str]) -> None:
         r"v1\.1[^\n]*(?:不是|非)\s*契约版本号",
         "v1.1 is not a contract version",
     )
+
+    v153_body = section_body(contract_text, r"^v1\.5\.3（docs-only）$")
+    if v153_body is None:
+        fail(failures, f"{rel}: missing ### v1.5.3（docs-only） change summary")
+    else:
+        for ident in (
+            "api/openapi.yaml",
+            "schemas/*.schema.json",
+            "models/go/contracts.go",
+            "schemas/examples/",
+        ):
+            require_identifier(failures, rel, v153_body, ident)
+        for pattern, label in [
+            (r"contract-v1\.5\.0", "v1.5.3 wire baseline contract-v1.5.0"),
+            (r"2026-12-20", "v1.5.3 approval date 2026-12-20"),
+            (r"wuyuzaddd/ssh-ca-center#187|T167", "v1.5.3 authorization ticket"),
+            (r"wuyuzaddd/ssh-ca-center#188|T168", "v1.5.3 downstream sync ticket"),
+            (r"VMware", "v1.5.3 VMware reference VM"),
+            (r"testVM", "v1.5.3 approved test VM identity testVM"),
+            (r"VMware(?:\s+Workstation)?\s+25", "v1.5.3 VMware version 25"),
+            (r"16\s*(?:个)?\s*(?:逻辑\s*)?(?:x86_64\s*)?vCPU|16\s*vCPU", "v1.5.3 16 vCPU reference"),
+            (r"16\s*GiB", "v1.5.3 16 GiB reference RAM"),
+            (r"无\s*swap", "v1.5.3 no-swap reference"),
+            (r"ext4", "v1.5.3 local ext4 storage"),
+            (r"/data", "v1.5.3 legacy /data compatibility"),
+            (r"ZFS", "v1.5.3 legacy ZFS compatibility"),
+            (r"3\.5\s*GiB", "v1.5.3 Postgres 3.5 GiB RSS"),
+            (r"3,758,096,384", "v1.5.3 Postgres RSS byte budget"),
+            (r"9\.0\s*GiB", "v1.5.3 OS/headroom 9.0 GiB"),
+            (r"6\s*GiB", "v1.5.3 6 GiB Postgres data+WAL budget"),
+            (r"6,442,450,944", "v1.5.3 6 GiB byte budget"),
+            (r"7\s*GiB", "v1.5.3 7 GiB local peak budget"),
+            (r"7,516,192,768", "v1.5.3 7 GiB byte budget"),
+            (r"4\s*GiB", "v1.5.3 old 4 GiB value recorded"),
+            (r"5\s*GiB", "v1.5.3 old 5 GiB value recorded"),
+            (r"2\.5\s*GiB", "v1.5.3 CI derived total budget"),
+            (r"0\.5\s*GiB", "v1.5.3 PR smoke / CI temp budget"),
+            (r"S0", "v1.5.3 stage S0 unchanged"),
+            (r"S1", "v1.5.3 stage S1 unchanged"),
+            (r"S2", "v1.5.3 stage S2 unchanged"),
+            (r"S3", "v1.5.3 stage S3 unchanged"),
+            (r"S4", "v1.5.3 stage S4 unchanged"),
+            (r"500", "v1.5.3 batch 500 unchanged"),
+            (r"250\s*ms", "v1.5.3 interactive p95 unchanged"),
+            (r"1,000\s*ms", "v1.5.3 audit p99 unchanged"),
+            (r"99\.9%", "v1.5.3 success rate unchanged"),
+            (r"synchronous_commit=on", "v1.5.3 durability unchanged"),
+            (r"阶段报告", "v1.5.3 stage report rule unchanged"),
+            (r"阈值", "v1.5.3 threshold rule unchanged"),
+            (r"contract-v1\.5\.3", "v1.5.3 tag creation note"),
+        ]:
+            require_regex(failures, rel, v153_body, pattern, label)
 
     v152_body = section_body(contract_text, r"^v1\.5\.2（docs-only）$")
     if v152_body is None:
@@ -542,7 +659,7 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
         if not has_heading(text, pattern):
             fail(failures, f"{rel}: missing section heading: {label}")
 
-    require_regex(failures, rel, text, r"contract-v1\.5\.2", "docs-only contract-v1.5.2 baseline marker")
+    require_regex(failures, rel, text, r"contract-v1\.5\.3", "docs-only contract-v1.5.3 baseline marker")
     require_regex(failures, rel, text, r"contract-v1\.5\.0", "unchanged wire contract-v1.5.0 marker")
 
     # S0–S4 fixed stage ladder table.
@@ -734,26 +851,158 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
         if "POST /v1/audit/events" not in text:
             fail(failures, f"{rel}: missing audit batch endpoint POST /v1/audit/events")
 
-    # Reference environment, ZFS /data, no NAS rule, and storage budgets.
+    # Reference environment (VMware Linux VM), exact budgets, path rules, legacy ZFS compatibility.
     env = section_body(text, r"参考部署环境")
     if env is None:
         fail(failures, f"{rel}: missing reference environment section")
     else:
         for pattern, label in [
-            (r"12\s*个逻辑核|12\s*vCPU", "12 logical cores / vCPU"),
-            (r"8\s*GiB\s*RAM", "8 GiB RAM"),
+            (r"VMware\s*Workstation", "VMware Workstation reference VM"),
+            (r"testVM", "approved test VM identity testVM"),
+            (r"VMware(?:\s+Workstation)?\s+25", "VMware version 25"),
+            (r"16\s*(?:个)?\s*(?:逻辑\s*)?(?:x86_64\s*)?vCPU", "16 logical x86_64 vCPU"),
+            (r"16\s*GiB\s*RAM", "16 GiB RAM"),
             (r"无\s*swap", "no swap"),
-            (r"ZFS", "local ZFS storage"),
-            (r"/data/sshca-loadtest", "loadtest data directory under /data"),
-            (r"不使用\s*NAS", "no NAS rule"),
-            (r"不得使用[^\n]{0,30}/var/tmp", "forbid /var/tmp for test data"),
-            (r"不得使用[^\n]{0,50}/mnt/sshca-nas", "forbid /mnt/sshca-nas"),
-            (r"存储类型[^\n]{0,120}(?:容量|可用空间)", "storage type/capacity/free recording"),
-            (r"IO\s*探测|IO probe", "basic IO probe recording"),
-            (r"不得因[^\n]{0,20}ZFS[^\n]{0,20}放宽", "no threshold relaxation for ZFS"),
-            (r"ext4[^\n]{0,160}(?:可选|未来|不再|不阻断)", "legacy ext4 reference optional only"),
+            (r"ext4", "local ext4 storage"),
+            (r"单文件[^\n]{0,30}VMDK|VMDK[^\n]{0,30}单文件", "single-file VMware VMDK"),
+            (r"≥\s*20\s*GiB|至少[^\n]{0,20}20\s*GiB", "VMDK >=20 GiB available"),
+            (r"桥接|bridged", "bridged network"),
+            (r"低延迟|low-latency", "low-latency network"),
+            (r"i9-13900HX", "actual VM CPU fact"),
+            (r"15,961\s*MiB", "actual VM RAM fact"),
+            (r"swap\s*0", "actual VM swap fact"),
+            (r"94\.9\s*GiB", "actual VM disk capacity fact"),
+            (r"/dev/sda1", "actual VM root device fact"),
+            (r"86[–-]87\s*GiB", "actual VM free-space fact"),
+            (r"0\.627\s*ms", "IO probe 4 KiB fsync p50"),
+            (r"1\.75\s*ms", "IO probe 4 KiB fsync p95"),
+            (r"2\.853\s*ms", "IO probe 4 KiB fsync max"),
+            (r"703\.7\s*MiB/s", "IO probe 256 MiB fdatasync"),
+            (r"834\.4\s*MiB/s", "IO probe 4x64 MiB concurrent"),
+            (r"1,033\.3\s*MiB/s", "IO probe 8x64 MiB concurrent"),
+            (r"路径可配置|可配置[^\n]{0,20}路径", "configurable local path"),
+            (r"/home/", "configurable /home local path example"),
+            (r"legacy[^\n]{0,30}/data[^\n]{0,30}ZFS|legacy[^\n]{0,30}ZFS", "legacy /data ZFS compatibility"),
+            (r"兼容", "legacy ZFS accepted compatibility"),
+            (r"禁止[^\n]{0,80}/var/tmp|不得使用[^\n]{0,30}/var/tmp", "forbid /var/tmp for data/work/evidence"),
+            (r"NAS/SMB|SMB[^\n]{0,20}NAS", "forbid NAS/SMB"),
+            (r"网络文件系统", "forbid network filesystems"),
+            (r"/mnt/sshca-nas", "forbid /mnt/sshca-nas"),
+            (r"证据[^\n]{0,20}本地", "evidence stored locally"),
+            (r"SHA-256", "evidence SHA-256 hashes"),
+            (r"解析后的[^\n]{0,10}路径", "record resolved local path"),
+            (r"文件系统类型", "record filesystem type"),
+            (r"容量", "record capacity"),
+            (r"可用空间", "record free space"),
+            (r"IO\s*探测", "record IO probe"),
+            (r"偏差", "record VM/storage deviation"),
+            (r"不得因[^\n]{0,80}放宽", "no threshold relaxation for VM/storage deviation"),
         ]:
             require_regex(failures, rel, env, pattern, label)
+
+        component_budget = find_table(env, ("组件", "资源预算"))
+        if component_budget is None:
+            fail(failures, f"{rel}: missing component resource budget table")
+        else:
+            component_specs = [
+                (r"^Postgres$", [r"4\s*CPU", r"3\.5\s*GiB\s*RSS", r"3,758,096,384\s*B"], "Postgres 4 CPU/3.5 GiB RSS"),
+                (r"^CA 服务", [r"4\s*CPU", r"1\.5\s*GiB\s*RSS"], "CA 4 CPU/1.5 GiB RSS"),
+                (r"^mock 服务", [r"1\s*CPU", r"0\.5\s*GiB\s*RSS"], "mocks 1 CPU/0.5 GiB RSS"),
+                (r"^压测\s*harness$", [r"2\s*CPU", r"1\.5\s*GiB\s*RSS"], "harness 2 CPU/1.5 GiB RSS"),
+                (r"^OS 与余量", [r"5\s*CPU", r"9\.0\s*GiB\s*RSS", r"16\.0\s*GiB"], "OS/headroom 5 CPU/9.0 GiB"),
+                (r"^合计$", [r"16\s*vCPU", r"16\.0\s*GiB"], "total 16 vCPU/16 GiB"),
+            ]
+            for row_pattern, patterns, label in component_specs:
+                row = find_row(component_budget, row_pattern)
+                if row is None:
+                    fail(failures, f"{rel}: component budget table missing {label} row")
+                    continue
+                row_text = " ".join(row)
+                for pattern in patterns:
+                    if not re.search(pattern, row_text):
+                        fail(failures, f"{rel}: component budget row {label} missing {pattern!r}")
+        for literal, label in (
+            ("3,758,096,384", "Postgres 3.5 GiB RSS byte budget"),
+            ("6,442,450,944", "6 GiB Postgres data+WAL byte budget"),
+            ("7,516,192,768", "7 GiB local total peak byte budget"),
+        ):
+            require_identifier(failures, rel, env, literal)
+
+        storage = find_table(env, ("执行环境", "本地存储要求"))
+        if storage is None:
+            fail(failures, f"{rel}: missing storage budget table")
+        else:
+            ref_row = find_row(storage, r"当前参考验收环境|VMware")
+            if ref_row is None:
+                fail(failures, f"{rel}: storage budget table missing current VMware/ext4 reference row")
+            else:
+                ref_text = " ".join(ref_row)
+                for pattern, label in [
+                    (r"(?<![\d.,])6\s*GiB", "reference Postgres data+WAL <= 6 GiB"),
+                    (r"6,442,450,944", "reference 6 GiB exact byte budget"),
+                    (r"(?<![\d.,])1\s*GiB", "reference temp <= 1 GiB"),
+                    (r"(?<![\d.,])7\s*GiB", "reference local total peak <= 7 GiB"),
+                    (r"7,516,192,768", "reference 7 GiB exact byte budget"),
+                    (r"≥\s*2\s*GiB", "reference headroom >= 2 GiB"),
+                    (r"ext4", "reference ext4 storage label"),
+                    (r"/home/", "configurable local /home path"),
+                    (r"解析", "record resolved path"),
+                    (r"禁止", "forbid /var/tmp/NAS/network filesystems"),
+                    (r"NAS|网络文件系统", "no NAS/network filesystem"),
+                ]:
+                    if not re.search(pattern, ref_text):
+                        fail(failures, f"{rel}: current VMware/ext4 storage row missing {label}")
+
+            legacy_row = find_row(storage, r"legacy.*ZFS|ZFS.*兼容")
+            if legacy_row is None:
+                fail(failures, f"{rel}: storage budget table missing legacy /data ZFS compatibility row")
+            else:
+                legacy_text = " ".join(legacy_row)
+                for pattern, label in [
+                    (r"/data", "/data compatibility path"),
+                    (r"ZFS", "ZFS compatibility label"),
+                    (r"兼容接受|兼容环境|被接受", "legacy ZFS explicitly accepted compatibility"),
+                    (r"(?<![\d.,])6\s*GiB", "legacy ZFS Postgres <= 6 GiB"),
+                    (r"(?<![\d.,])1\s*GiB", "legacy ZFS temp <= 1 GiB"),
+                    (r"(?<![\d.,])7\s*GiB", "legacy ZFS local total peak <= 7 GiB"),
+                    (r"≥\s*2\s*GiB", "legacy ZFS headroom >= 2 GiB"),
+                    (r"不因\s*ZFS\s*放宽|不得因[^\n]{0,20}ZFS[^\n]{0,20}放宽", "no ZFS threshold relaxation"),
+                ]:
+                    if not re.search(pattern, legacy_text):
+                        fail(failures, f"{rel}: legacy /data ZFS row missing {label}")
+                if re.search(r"拒绝兼容|不接受|取消兼容", legacy_text):
+                    fail(failures, f"{rel}: legacy /data ZFS row must remain accepted compatibility")
+
+            ci_row = find_row(storage, r"CI 规模 profile")
+            if ci_row is None:
+                fail(failures, f"{rel}: storage budget table missing CI scale profile row")
+            else:
+                ci_text = " ".join(ci_row)
+                for pattern, label in [
+                    (r"2\s*GiB", "CI Postgres <= 2 GiB"),
+                    (r"0\.5\s*GiB", "CI temp <= 0.5 GiB"),
+                    (r"2\.5\s*GiB", "CI derived total <= 2.5 GiB"),
+                ]:
+                    if not re.search(pattern, ci_text):
+                        fail(failures, f"{rel}: CI storage row missing {label}")
+
+            smoke_row = find_row(storage, r"PR CI 轻量 smoke")
+            if smoke_row is None:
+                fail(failures, f"{rel}: storage budget table missing PR smoke row")
+            elif not re.search(r"0\.5\s*GiB", " ".join(smoke_row)):
+                fail(failures, f"{rel}: PR smoke row missing local peak <= 0.5 GiB budget")
+
+    # Active performance doc must not keep old 12C/8G/3GiB/4GiB/5GiB mandates.
+    for pattern, label in [
+        (r"12\s*(?:个)?\s*(?:逻辑核|逻辑\s*x86_64|vCPU)", "old 12 vCPU/12-core environment"),
+        (r"8\s*GiB\s*RAM", "old 8 GiB RAM environment"),
+        (r"3(?:\.0)?\s*GiB\s*RSS", "old 3 GiB Postgres RSS budget"),
+        (r"(?<![\d.,])4\s*GiB", "old 4 GiB storage budget"),
+        (r"(?<![\d.,])5\s*GiB", "old 5 GiB local peak budget"),
+        (r"总内存预算\s*=\s*8(?:\.0)?\s*GiB", "old 8 GiB total memory budget"),
+    ]:
+        if re.search(pattern, text):
+            fail(failures, f"{rel}: forbidden stale old-environment/budget mandate: {label}")
 
     for bad_pattern, bad_label in [
         (r"专用\s*SMB\s*NAS", "mandatory SMB NAS wording"),
@@ -795,46 +1044,6 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             continue
         fail(failures, f"{rel}: forbidden stale wording: stale 200k blocking prose")
 
-    storage = find_table(text, ("执行环境", "本地存储要求"))
-    if storage is None:
-        fail(failures, f"{rel}: missing storage budget table")
-    else:
-        local_row = find_row(storage, r"当前本地验收环境|本地 ZFS")
-        if local_row is None:
-            fail(failures, f"{rel}: storage budget table missing current local ZFS environment row")
-        else:
-            local_text = " ".join(local_row)
-            for pattern, label in [
-                (r"4\s*GiB", "Postgres data+WAL <= 4 GiB"),
-                (r"1\s*GiB", "temp <= 1 GiB"),
-                (r"5\s*GiB", "local total peak <= 5 GiB"),
-                (r"2\s*GiB", "headroom >= 2 GiB"),
-                (r"ZFS", "ZFS environment label"),
-                (r"/data", "/data volume"),
-                (r"不使用\s*NAS", "no NAS in local environment"),
-                (r"/data/sshca-loadtest", "/data/sshca-loadtest data/evidence paths"),
-            ]:
-                if not re.search(pattern, local_text):
-                    fail(failures, f"{rel}: current local ZFS storage row missing {label}")
-
-        ci_row = find_row(storage, r"CI 规模 profile")
-        if ci_row is None:
-            fail(failures, f"{rel}: storage budget table missing CI scale profile row")
-        else:
-            ci_text = " ".join(ci_row)
-            for pattern, label in [
-                (r"2\s*GiB", "CI Postgres <= 2 GiB"),
-                (r"0\.5\s*GiB", "CI temp <= 0.5 GiB"),
-            ]:
-                if not re.search(pattern, ci_text):
-                    fail(failures, f"{rel}: CI storage row missing {label}")
-
-        legacy_row = find_row(storage, r"legacy ext4|ext4")
-        if legacy_row is None:
-            fail(failures, f"{rel}: storage budget table missing optional legacy ext4 reference row")
-        elif not re.search(r"可选|未来|非当前阻断", " ".join(legacy_row)):
-            fail(failures, f"{rel}: legacy ext4 reference row must be explicitly optional/non-blocking")
-
     cleanup = section_body(text, r"数据与清理预算")
     if cleanup is None:
         fail(failures, f"{rel}: missing data and cleanup budget section")
@@ -843,7 +1052,9 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"150,000", "S0/CI audit events per round"),
             (r"300,000", "S1 audit events per round"),
             (r"1,500,000", "S2-S4 audit events per round"),
-            (r"/data/sshca-loadtest/evidence", "local evidence archive path"),
+            (r"(?<![\d.,])6\s*GiB", "current local Postgres data+WAL <= 6 GiB"),
+            (r"sshca-loadtest/evidence", "local evidence archive path"),
+            (r"解析后的本地证据目录|本地证据", "resolved local evidence directory"),
             (r"清理", "cleanup budget"),
             (r"≥\s*2\s*GiB", ">=2 GiB headroom after cleanup"),
             (r"不得提交[^\n]{0,20}secrets|不得提交 secrets", "no secrets committed"),
@@ -870,6 +1081,7 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"1\s*轮", "CI 1 round"),
             (r"2\s*GiB", "CI Postgres <= 2 GiB"),
             (r"0\.5\s*GiB", "CI temp <= 0.5 GiB"),
+            (r"2\.5\s*GiB", "CI derived total <= 2.5 GiB"),
             (r"1,237\.5\s*events/s", "CI audit throughput floor 1,237.5 events/s"),
             (r"99\.9%", "CI success rate threshold"),
             (r"75\s*/\s*75\s*/\s*37\.5\s*/\s*25\s*/\s*25\s*/\s*10\s*req/s", "CI derived endpoint rates 75/75/37.5/25/25/10"),
@@ -905,7 +1117,9 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"rejected", "rejected check"),
             (r"If-None-Match", "If-None-Match measurement"),
             (r"ETag", "ETag measurement"),
-            (r"/data/sshca-loadtest/evidence", "evidence path in measurement method"),
+            (r"sshca-loadtest/evidence", "evidence path in measurement method"),
+            (r"解析后的本地证据目录|本地证据", "resolved local evidence directory in measurement method"),
+            (r"SHA-256", "evidence SHA-256 in measurement method"),
             (r"不使用\s*\**NAS\**", "no NAS in evidence output"),
         ]:
             require_regex(failures, rel, method, pattern, label)
@@ -956,11 +1170,14 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
                     r"RSS",
                     r"CPU",
                     r"§1\.2",
-                    r"4\s*GiB",
+                    r"3\.5\s*GiB",
+                    r"9\.0\s*GiB",
+                    r"6\s*GiB",
                     r"1\s*GiB",
-                    r"5\s*GiB",
+                    r"7\s*GiB",
                     r"2\s*GiB",
                     r"0\.5\s*GiB",
+                    r"2\.5\s*GiB",
                     r"OOM",
                     r"重启",
                 ],
@@ -1030,6 +1247,11 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"commit SHA", "report field: commit SHA"),
             (r"contract tag", "report field: contract tag"),
             (r"环境", "report field: environment"),
+            (r"hypervisor|虚拟化", "report field: VM hypervisor/virtualization"),
+            (r"解析后的本地路径", "report field: resolved local path"),
+            (r"可用空间", "report field: free space"),
+            (r"IO", "report field: IO probe"),
+            (r"偏差", "report field: environment deviation"),
             (r"绝对差距", "report field: absolute gaps"),
             (r"相对差距", "report field: relative gaps"),
             (r"证据路径", "report field: evidence paths"),
@@ -1065,7 +1287,8 @@ def check_performance_doc(text: str, failures: list[str]) -> None:
             (r"5,000\s*events/s", "S2 5,000 events/s"),
             (r"3\s*轮", "S2 3 rounds"),
             (r"非阻断", "S4 non-blocking stretch"),
-            (r"/data/sshca-loadtest/evidence", "evidence archive path"),
+            (r"sshca-loadtest/evidence", "evidence archive path"),
+            (r"解析后的本地证据目录|本地证据", "resolved local evidence directory"),
             (r"不使用\s*\**NAS\**", "no NAS"),
             (r"用户批准", "changes require user approval"),
             (r"docs-only", "changes require docs-only contract revision"),
@@ -1091,7 +1314,7 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             failures,
             rel,
             contract_release,
-            r"合并后[\s\S]*annotated tag[\s\S]*contract-v1\.5\.2",
+            r"合并后[\s\S]*annotated tag[\s\S]*contract-v1\.5\.3",
             "post-merge annotated tag creation",
         )
         require_regex(
@@ -1102,8 +1325,9 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             "forbid tagging unmerged/feature branch",
         )
         require_regex(failures, rel, contract_release, r"SHA-256", "wire SHA-256 baseline check")
-        if re.search(r"contract-v1\.5\.1", contract_release):
-            fail(failures, f"{rel}: contract release steps must not reference stale contract-v1.5.1")
+        for stale_tag in STALE_DOCS_TAGS:
+            if stale_tag in contract_release:
+                fail(failures, f"{rel}: contract release steps must not reference stale {stale_tag}")
 
     deploy = section_body(text, r"部署、升级与回滚")
     if deploy is not None:
@@ -1112,7 +1336,9 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             (r"升级", "upgrade semantics"),
             (r"回滚", "rollback semantics"),
             (r"不使用\s*\**NAS\**", "no NAS rule"),
-            (r"/data/sshca-loadtest", "/data/sshca-loadtest evidence/data path"),
+            (r"sshca-loadtest", "local sshca-loadtest evidence/data path"),
+            (r"legacy[^\n]{0,40}/data|/data[^\n]{0,40}ZFS", "legacy /data ZFS compatibility"),
+            (r"不得使用[^\n]{0,30}/var/tmp", "forbid /var/tmp"),
         ]:
             require_regex(failures, rel, deploy, pattern, label)
 
@@ -1127,7 +1353,10 @@ def check_release_doc(text: str, failures: list[str]) -> None:
             (r"50,000", "staged CI/S2 50,000 scale"),
             (r"S2", "current acceptance target S2"),
             (r"非阻断", "S4 non-blocking stretch"),
+            (r"2\.5\s*GiB", "CI derived total <= 2.5 GiB"),
+            (r"0\.5\s*GiB", "PR smoke local peak <= 0.5 GiB"),
             (r"不使用\s*\**NAS\**", "no NAS for evidence"),
+            (r"sshca-loadtest", "local evidence directory"),
         ]:
             require_regex(failures, rel, gates, pattern, label)
 
@@ -1177,7 +1406,7 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
             fail(failures, f"{rel}: missing component documentation URL {url_part!r}")
 
     for ident in (
-        "contract-v1.5.2",
+        "contract-v1.5.3",
         "contract-v1.5.0",
         "v1.0.0",
         "Postgres",
@@ -1230,6 +1459,8 @@ def check_zero_to_deploy_doc(text: str, failures: list[str]) -> None:
     require_regex(failures, rel, text, r"platform=all\|macos", "release workflow macOS trigger")
 
     require_regex(failures, rel, text, r"mock[^\n]*(?:仅用于开发|开发/验收|不是生产|非生产)", "mock dev-only boundary")
+    require_regex(failures, rel, text, r"VMware|16\s*(?:逻辑|x86_64).*vCPU|16\s*vCPU", "VMware VM reference environment boundary")
+    require_regex(failures, rel, text, r"ext4", "local ext4 reference storage boundary")
     require_regex(failures, rel, text, r"4a[^\n]*完整路径", "4a complete production contraction path")
     require_regex(failures, rel, text, r"4a[^\n]*不要再执行 4b/4c", "after 4a do not run 4b/4c")
     require_regex(failures, rel, text, r"4b\s*->\s*4c\s*替代\s*4a", "4b->4c replaces 4a")
@@ -1334,18 +1565,19 @@ def check_repo_scope(root: Path, failures: list[str]) -> None:
 
 
 def check_stale_version_references(root: Path, failures: list[str]) -> None:
-    """Active docs must point at the current docs-only tag, not contract-v1.5.1."""
+    """Active docs must point at the current docs-only tag, not stale baselines."""
     for rel in ACTIVE_VERSION_DOCS:
         path = root / rel
         if not path.is_file():
             continue
         text = path.read_text(encoding="utf-8")
-        if STALE_DOCS_TAG in text:
-            fail(
-                failures,
-                f"{rel}: stale baseline reference {STALE_DOCS_TAG}; "
-                f"current docs-only tag is {CURRENT_DOCS_TAG}",
-            )
+        for stale_tag in STALE_DOCS_TAGS:
+            if stale_tag in text:
+                fail(
+                    failures,
+                    f"{rel}: stale baseline reference {stale_tag}; "
+                    f"current docs-only tag is {CURRENT_DOCS_TAG}",
+                )
 
 
 def validate(root: Path = ROOT) -> list[str]:
@@ -1354,6 +1586,8 @@ def validate(root: Path = ROOT) -> list[str]:
 
     for rel in REQUIRED_DOCS:
         texts[rel] = read_text(root, rel, failures)
+        if texts[rel]:
+            validate_tables(rel, texts[rel], failures)
 
     contract_text = texts.get("docs/CONTRACT-VERSION.md")
     if contract_text:

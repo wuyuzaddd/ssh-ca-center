@@ -35,7 +35,7 @@
   - v1 审计事件写入 CA 存储并支持批量导出。
   - 后续补 S3 Object Lock、Splunk/Elastic/ClickHouse 连接器。
 - [ ] **负载与混沌测试**
-  - 按分阶段阶梯 S0 5k（250 req/s、1,250 audit events/s）→ S1 20k（500/2,500）→ **S2 50k 当前目标（1,000/5,000，3 轮均须通过）** → S3 100k（仅 S2 顺利且用户确认后）→ S4 200k legacy（非阻断 stretch）做压测；固定基线/阶段报告规则/参考环境/阈值见 [`docs/performance-baseline.md`](docs/performance-baseline.md)（contract-v1.5.2 docs-only），CA harness 与阶段报告由 S13 T154/T156 跟进。
+  - 按分阶段阶梯 S0 5k（250 req/s、1,250 audit events/s）→ S1 20k（500/2,500）→ **S2 50k 当前目标（1,000/5,000，3 轮均须通过）** → S3 100k（仅 S2 顺利且用户确认后）→ S4 200k legacy（非阻断 stretch）做压测；固定基线/阶段报告规则/VMware VM 参考环境/预算/阈值见 [`docs/performance-baseline.md`](docs/performance-baseline.md)（contract-v1.5.3 docs-only），CA harness 与阶段报告由 S13 T154/T156 跟进。
   - 补 Postgres 故障切换、KMS 超时、bundle 刷新风暴测试。
 
 ## 待确认/待设计
@@ -64,6 +64,7 @@
 
 - [x] S13 契约 v1.5.1 docs-only 基线：统一版本术语（唯一规范表见 `docs/CONTRACT-VERSION.md` §1）；发布 `docs/audit-chain-and-export.md`、`docs/security-baseline.md`、`docs/performance-baseline.md`、`docs/release-and-deployment.md`、`docs/README.md` 与顶层 `README.md`；新增 `scripts/check_docs_baseline.py`/`scripts/test_check_docs_baseline.py` 与合并后在合并提交上创建的 annotated tag `contract-v1.5.1`；wire 文件保持不变。（2026-12-16 S13 T146）
 - [x] S13 契约 v1.5.2 docs-only 分阶段性能基线修订（T158 / wuyuzaddd/ssh-ca-center#178，2026-12-19 用户批准）：`docs/performance-baseline.md` 定义 S0 5k → S1 20k → S2 50k（当前目标，1,000 req/s/5,000 events/s，3 轮）→ S3 100k（S2 顺利且用户确认）→ S4 200k legacy 非阻断 stretch，显式混合负载算术、CI 50k profile、本地 ZFS `/data` 无 NAS 环境规则、阶段报告/调整规则；阈值不变；更新版本表/索引/校验脚本与负例测试；wire 与 `contract-v1.5.0` 字节一致；合并后在合并提交上创建 annotated tag `contract-v1.5.2`；下游同步由 T159（wuyuzaddd/ssh-ca-center#179）完成。
+- [x] S13 契约 v1.5.3 docs-only VMware VM 参考环境与存储/RSS 预算修订（T167 / wuyuzaddd/ssh-ca-center#187，2026-12-20 用户批准）：`docs/performance-baseline.md` 参考环境更新为 VMware Workstation Linux VM（16 逻辑 x86_64 vCPU / 16 GiB RAM / 无 swap / 本地 ext4 单文件 VMDK 可用 ≥20 GiB / 桥接低延迟网络），记录实测 VM/磁盘/IO 探测事实；组件预算 Postgres 4 CPU/3.5 GiB RSS、CA 4/1.5 GiB、mocks 1/0.5 GiB、harness 2/1.5 GiB、OS/余量 5 CPU/9.0 GiB、合计 16 vCPU/16 GiB；staged S0–S4 与 legacy full 存储预算 Postgres 数据+WAL ≤6 GiB、temp ≤1 GiB、总峰值 ≤7 GiB、余量 ≥2 GiB；CI 保持 ≤2 GiB/temp ≤0.5 GiB（派生合计 ≤2.5 GiB），PR smoke ≤0.5 GiB；本地路径可配置（如 `/home/...`），legacy `/data` 本地 ZFS 兼容，禁止 `/var/tmp`/NAS/SMB/网络文件系统，证据本地记录 SHA-256 及解析路径/文件系统/可用空间/IO 探测/VM 偏差；S0–S4 参数/轮次、延迟/吞吐/成功率/审计完整性/ETag/耐久性/阶段报告规则不变；更新版本表/索引/校验脚本与正负测试；wire 与 `contract-v1.5.0` 字节一致；合并后在合并提交上创建 annotated tag `contract-v1.5.3`；下游同步由 T168（wuyuzaddd/ssh-ca-center#188）完成。
 - [x] 用 OpenAPI 生成 Go/C#/Kotlin 客户端类型，禁止手写多套字段：Go/C# 固定版本生成命令已写入 `docs/CONTRACT-VERSION.md`；本仓库仍保留契约映射模型用于文档。（2026-12-09 S0）
 - [ ] Kotlin/Android 契约类型生成：待 S14 选定 SSH/序列化库与 Android 工程后补齐，禁止提前手写临时 DTO。
 - [ ] 下游仓库接入生成类型，并在 CI 增加“重新生成无差异”门禁（CA、Windows、Linux；Android 后置）。

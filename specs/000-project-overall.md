@@ -82,7 +82,7 @@
 - **Policy seam**: YAML vectors, OPA timeout/fail-closed, AttributeProvider group matching, single-device validation.
 - **TLS seam**: real client certificate handshake for enrollment and device revocation.
 - **Client E2E**: Windows/Linux GUI + headless against a compose CA, target sshd and mock IdP/KMS; direct, TransportHop and degraded App_Context paths.
-- **Load**: staged acceptance ladder per [docs/performance-baseline.md](../docs/performance-baseline.md): S0 5k devices (250 req/s, 1,250 audit events/s) → S1 20k (500/2,500) → S2 50k current target (1,000 req/s peak, 5,000 audit events/s, 3 rounds) → S3 100k only after S2 passes smoothly and user confirms → S4 200k legacy full non-blocking stretch; ETag/304 bundle traffic throughout.
+- **Load**: staged acceptance ladder per [docs/performance-baseline.md](../docs/performance-baseline.md): S0 5k devices (250 req/s, 1,250 audit events/s) → S1 20k (500/2,500) → S2 50k current target (1,000 req/s peak, 5,000 audit events/s, 3 rounds) → S3 100k only after S2 passes smoothly and user confirms → S4 200k legacy full non-blocking stretch; ETag/304 bundle traffic throughout. Reference environment is a single VMware Workstation Linux x86_64 VM (16 vCPU, 16 GiB RAM, no swap, local ext4 single-file VMDK; configurable local path, legacy `/data` local ZFS compatibility) with budgets (Postgres 4 CPU/3.5 GiB RSS, staged storage Postgres data+WAL ≤6 GiB/temp ≤1 GiB/total peak ≤7 GiB) per `docs/performance-baseline.md` §1.2.
 
 ## Out of Scope
 

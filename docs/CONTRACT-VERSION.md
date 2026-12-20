@@ -6,7 +6,7 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |
+| 契约 tag（文档发布） | `contract-v1.5.3`（docs-only） |
 | wire 契约基线 | `contract-v1.5.0`（OpenAPI/Schema/Go 模型无变化） |
 | 产品发布基线 | `v1.0.0`（wire `contract-v1.5.0`，含 S12 BreakGlass） |
 | OpenAPI `info.version` | `1.5.0` |
@@ -20,7 +20,7 @@
 
 **版本术语统一**：产品 `v1.0.0` 的发布基线是 wire `contract-v1.5.0` 并包含 S12 BreakGlass；`v1.1` 仅指 Emergency CA 等后续产品里程碑，**不是契约版本号**（“S12 可作为 v1.1”为废弃表述）。
 
-`contract-v1.5.2` 是 **docs-only** 分阶段性能基线修订 tag：与 `contract-v1.5.0` 相比，`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 与 `schemas/examples/` 字节完全相同，不新增端点/字段/枚举/错误码，不改变任何 wire 语义或既有样例/反例校验结果。下游沿用 `contract-v1.5.0` 生成的 DTO 即可，只需同步 pin/契约副本/golden 到 `contract-v1.5.2`（S13 T159 / wuyuzaddd/ssh-ca-center#179）。
+`contract-v1.5.3` 是 **docs-only** VMware Linux VM 参考环境与存储/RSS 预算修订 tag：与 `contract-v1.5.0` 相比，`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 与 `schemas/examples/` 字节完全相同，不新增端点/字段/枚举/错误码，不改变任何 wire 语义或既有样例/反例校验结果。下游沿用 `contract-v1.5.0` 生成的 DTO 即可，只需同步 pin/契约副本/golden 到 `contract-v1.5.3`（S13 T168 / wuyuzaddd/ssh-ca-center#188）。历史 docs-only 版本（`contract-v1.5.2` 分阶段性能基线与 `contract-v1.5.1`）的 wire 文件同样与 `contract-v1.5.0` 字节一致。
 
 冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag；docs-only 修订只能通过新的 docs-only tag 发布，不得夹带 wire 变更。
 
@@ -123,14 +123,26 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.5.2` tag（docs-only；wire 内容与 `contract-v1.5.0` 完全一致）。
+1. 从本契约仓库检出 `contract-v1.5.3` tag（docs-only；wire 内容与 `contract-v1.5.0` 完全一致）。
 2. 运行 `python3 scripts/validate_contract.py`、`python3 scripts/check_links.py`、`python3 scripts/check_docs_baseline.py`、`python3 scripts/test_check_docs_baseline.py` 与 `python3 scripts/test_check_downstream_sync.py`（本地与 CI 相同），确认基线全绿。
 3. 按 §4 生成 Go/C# 类型，提交到下游仓库；docs-only 发布无需改变生成模型。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
-5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.2` 由 T159（wuyuzaddd/ssh-ca-center#179）完成，并用 `scripts/check_downstream_sync.py` 校验。
+5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.3` 由 T168（wuyuzaddd/ssh-ca-center#188）完成，并用 `scripts/check_downstream_sync.py` 校验。
 6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。docs-only tag 同样先合并后在合并提交上打 annotated tag，下游只同步版本 pin/副本，不得产生/手写新 DTO。
 
 ## 6. 变更摘要
+
+### v1.5.3（docs-only）
+
+- **无 wire 变化**：`api/openapi.yaml`（`info.version=1.5.0`）、`schemas/*.schema.json`、`models/go/contracts.go`、`schemas/examples/` 与 `contract-v1.5.0` 字节一致（`scripts/check_docs_baseline.py` 内嵌 `contract-v1.5.0` SHA-256 清单校验包含 examples/ 在内的全部 wire 文件）；既有合法/反例样例与 OpenAPI 校验结果不变；`AuditEvent.SchemaVersion` 保持 `1.0`；不新增端点/字段/枚举/错误码。
+- **授权来源**：用户于 2026-12-20 批准 T167 / wuyuzaddd/ssh-ca-center#187 的 docs-only 性能基线修订（wire 不变；下游同步 T168 / wuyuzaddd/ssh-ca-center#188）。
+- **参考环境改为 VMware Linux VM（旧 → 新）**：旧 `12 vCPU / 8 GiB RAM / 无 swap + 本地 ZFS /data` → 新单台 Linux x86_64 VM（VMware Workstation 已批准测试 VM `testVM`，VMware 25，**16 个逻辑 x86_64 vCPU / 16 GiB RAM / 无 swap**，本地 **ext4 单文件 VMware VMDK 可用空间 ≥20 GiB**，桥接/低延迟网络）；实测参考 VM 为 16 vCPU（i9-13900HX）/ 15,961 MiB RAM / swap 0 / 单文件 VMware Virtual S ext4 94.9 GiB 根盘（`/dev/sda1`，86–87 GiB 可用），记录 `prep/io-probe.txt`（4 KiB fsync p50 0.627 ms/p95 1.75 ms/max 2.853 ms；256 MiB fdatasync 703.7 MiB/s；4×64 MiB 834.4 MiB/s；8×64 MiB 1,033.3 MiB/s）。阶段报告必须记录 virtualization/storage 偏差与真实 VM/磁盘事实。
+- **组件预算（旧 → 新）**：Postgres RSS **3.0 GiB（3,221,225,472 B）→ 3.5 GiB（3,758,096,384 B）**；CPU 预算不变（Postgres 4 / CA 4 / mocks 1 / harness 2 CPU）；OS 与余量 **1 CPU / 1.5 GiB → 5 CPU / 9.0 GiB**；组件合计 **16 vCPU / 16 GiB**；CA 4 CPU/1.5 GiB、mock 1 CPU/0.5 GiB、harness 2 CPU/1.5 GiB 不变。
+- **存储预算（旧 → 新）**：staged `S0–S4` 与 legacy `full` profile：Postgres 数据+WAL **≤4 GiB → ≤6 GiB（6,442,450,944 B）**；临时文件保持 **≤1 GiB**；本地总峰值 **≤5 GiB → ≤7 GiB（7,516,192,768 B）**；结束余量保持 **≥2 GiB**。CI 规模 profile 保持 Postgres ≤2 GiB / 临时 ≤0.5 GiB（派生合计 ≤2.5 GiB）；PR smoke 本地峰值保持 ≤0.5 GiB。
+- **参考/本地存储路径规则**：VM 本地 ext4 根盘为当前参考存储，本地路径可配置（如 `/home/...`）；legacy `/data` 本地 ZFS 卷继续作为兼容环境被接受；禁止 `/var/tmp`、NAS/SMB 或网络文件系统承载 Postgres 数据/WAL/测试工作/证据；证据保存在本地并记录 SHA-256；阶段报告记录解析后的路径、文件系统类型、实际可用空间、IO 探测与 VM 偏差；不得因虚拟化或存储偏差（包括 legacy ZFS）放宽阈值。
+- **不变项**：S0、S1、S2、S3、S4 阶段梯子/设备规模/subject/target 下限、warmup/测量时长/轮次、混合负载显式算术、审计 batch 500/速率、统一硬断言（成功率 ≥99.9%、0 非预期 5xx、交互 p95≤250 ms/p99≤500 ms、审计 p95≤500 ms/p99≤1,000 ms、吞吐 ≥99% 目标、审计 0 丢失/重复/拒绝且导出链/签名验证通过、ETag/304 100% 正确、0 OOM/重启、清理）、耐久性（`synchronous_commit=on`、`full_page_writes=on`、`fsync=on`）、阶段报告/调整/复跑规则全部保持不变。
+- **校验与治理**：更新 `scripts/check_docs_baseline.py` 与 `scripts/test_check_docs_baseline.py` 覆盖 `contract-v1.5.3`、VMware VM 参考环境/实测事实、精确字节预算、CI/smoke 存储保留、legacy `/data` ZFS 兼容、历史 v1.5.1/v1.5.2 摘要允许，并拒绝缺/错 VM 环境或预算、活动旧 12C/8G/3 GiB RSS/4 GiB/5 GiB 要求、活动 stale `contract-v1.5.2` 引用与 wire SHA 不匹配；同步更新 `AGENTS.md`、`README.md`、`docs/README.md`、`docs/security-baseline.md`、`docs/security-checklist-evidence.md`、`docs/audit-chain-and-export.md`、`docs/architecture.md`、`docs/release-and-deployment.md`、`docs/zero-to-deploy.md`、`specs/000-project-overall.md`、`TODO.md`；wire SHA-256 清单仍固定 `contract-v1.5.0`。合并后在合并提交上创建 annotated tag `contract-v1.5.3`（不得在功能分支打 tag）。
+- **下游同步**：CA/Linux/Windows 仅需把 CI pin、契约 schema/example 副本与 golden 同步到 `contract-v1.5.3`（S13 T168 / wuyuzaddd/ssh-ca-center#188），无客户端 DTO 变化；实现侧按 `docs/performance-baseline.md` 新参考环境/预算补齐 harness 与阶段报告，并复跑 S2 验收。
 
 ### v1.5.2（docs-only）
 

@@ -1,6 +1,6 @@
 # 审计哈希链、WORM 导出与离线验签规范
 
-> 版本基线：以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准（本文随 docs-only `contract-v1.5.2` 发布，不修改 wire 契约；wire 仍为 `contract-v1.5.0`）。
+> 版本基线：以 [`CONTRACT-VERSION.md` §1](CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准（本文随 docs-only `contract-v1.5.3` 发布，不修改 wire 契约；wire 仍为 `contract-v1.5.0`）。
 > 本文是跨组件规范性说明，**不修改** `api/openapi.yaml`、`schemas/*.schema.json` 或 `models/go/contracts.go`。`schemas/audit-event.schema.json` 与 `schemas/audit-batch.schema.json` 仍是 wire 字段与条件规则的唯一事实源；本文规范 CA 的哈希链、导出文件布局、批成员完整性与离线 verifier 预期。
 
 ## 1. 事实源与不可变性
