@@ -1,6 +1,6 @@
 # 跨组件文档索引
 
-本仓库 `wuyuzaddd/ssh-ca-center` 是 SSH CA 体系的契约与跨组件规范事实源，不包含 CA/客户端实现代码。版本基线的唯一规范表见 [CONTRACT-VERSION.md §1](CONTRACT-VERSION.md#1-当前冻结版本)（产品 `v1.0.0` / wire `contract-v1.5.0` 含 S12 BreakGlass / docs-only tag `contract-v1.5.2`（分阶段性能基线 S0–S4，当前目标 S2 50,000 设备）；`v1.1` 仅指 Emergency CA 等后续产品里程碑，不是契约版本号）。
+本仓库 `wuyuzaddd/ssh-ca-center` 是 SSH CA 体系的契约与跨组件规范事实源，不包含 CA/客户端实现代码。版本基线的唯一规范表见 [CONTRACT-VERSION.md §1](CONTRACT-VERSION.md#1-当前冻结版本)（产品 `v1.0.0` / wire `contract-v1.5.0` 含 S12 BreakGlass / docs-only tag `contract-v1.5.3`（VMware Linux VM 参考环境与存储/RSS 预算修订；分阶段性能基线 S0–S4，当前目标 S2 50,000 设备）；`v1.1` 仅指 Emergency CA 等后续产品里程碑，不是契约版本号）。
 
 ## 契约与语义
 
@@ -16,7 +16,7 @@
 | [../schemas/](../schemas/) | JSON Schema 2020-12 与合法/反例样例 |
 | [../models/go/contracts.go](../models/go/contracts.go) | Go 契约映射模型 |
 
-## 跨组件规范性文档（contract-v1.5.2 docs-only）
+## 跨组件规范性文档（contract-v1.5.3 docs-only）
 
 | 文档 | 内容 |
 |---|---|
@@ -25,7 +25,7 @@
 | [security-baseline.md](security-baseline.md) | mTLS/enrollment 例外、admin/device/approver token 最少 claims/过期/重放、非浏览器无 CSRF、私钥不落盘、日志脱敏、fail-closed、内部运维端点、安全核对项 |
 | [security-checklist-evidence.md](security-checklist-evidence.md) | S13/T152 安全核对项 SEC-01–SEC-12 可复现证据、自动化测试/CI/compose 检查与客户端覆盖边界 |
 | [audit-chain-and-export.md](audit-chain-and-export.md) | `Record_Hash` 预像/RFC 8785、genesis、投影版本、purge anchor/head、WORM JSONL header/event + manifest/sidecar、批成员与 `rejected_event_ids` 重算、离线验证器预期 |
-| [performance-baseline.md](performance-baseline.md) | 分阶段验收阶梯 S0 5k → S1 20k → S2 50k（当前目标）→ S3 100k（S2 顺利且用户确认）→ S4 200k legacy（非阻断 stretch）、显式混合负载算术、本地 ZFS `/data`/无 NAS 环境规则、统一硬断言、阶段报告/调整规则与复跑触发 |
+| [performance-baseline.md](performance-baseline.md) | 分阶段验收阶梯 S0 5k → S1 20k → S2 50k（当前目标）→ S3 100k（S2 顺利且用户确认）→ S4 200k legacy（非阻断 stretch）、显式混合负载算术、VMware Linux VM 参考环境（16 vCPU/16 GiB/无 swap/本地 ext4 VMDK）、组件预算与存储预算（Postgres ≤6 GiB/temp ≤1 GiB/总峰值 ≤7 GiB/余量 ≥2 GiB，legacy `/data` ZFS 兼容）与无 NAS 规则、统一硬断言、阶段报告/调整规则与复跑触发 |
 
 ## 代理/流程文档
 

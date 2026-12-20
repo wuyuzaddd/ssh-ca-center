@@ -91,7 +91,7 @@ class CheckDocsBaselineTest(unittest.TestCase):
 
     def test_zero_to_deploy_guide_requires_component_links_and_honesty(self) -> None:
         guide = self.repo / "docs/zero-to-deploy.md"
-        guide.write_text("# zero\n\ncontract-v1.5.2\n", encoding="utf-8")
+        guide.write_text("# zero\n\ncontract-v1.5.3\n", encoding="utf-8")
         self.assert_failure_mentions(
             self.run_gate(),
             "docs/zero-to-deploy.md",
@@ -185,26 +185,37 @@ class CheckDocsBaselineTest(unittest.TestCase):
     def test_old_contract_tag_in_version_table_fails(self) -> None:
         contract = self.repo / "docs/CONTRACT-VERSION.md"
         text = contract.read_text(encoding="utf-8")
-        old_row = "| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |"
+        old_row = "| 契约 tag（文档发布） | `contract-v1.5.3`（docs-only） |"
         self.assertIn(old_row, text)
         contract.write_text(
-            text.replace(old_row, "| 契约 tag（文档发布） | `contract-v1.5.1`（docs-only） |", 1),
+            text.replace(old_row, "| 契约 tag（文档发布） | `contract-v1.5.2`（docs-only） |", 1),
             encoding="utf-8",
         )
         self.assert_failure_mentions(
             self.run_gate(),
-            "canonical version table row for contract-v1.5.2 has unexpected value",
+            "canonical version table row for contract-v1.5.3 has unexpected value",
+        )
+
+    def test_stale_contract_v152_reference_in_active_doc_fails(self) -> None:
+        readme = self.repo / "README.md"
+        text = readme.read_text(encoding="utf-8")
+        self.assertIn("contract-v1.5.3", text)
+        readme.write_text(text.replace("contract-v1.5.3", "contract-v1.5.2", 1), encoding="utf-8")
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "stale baseline reference contract-v1.5.2",
+            "current docs-only tag is contract-v1.5.3",
         )
 
     def test_stale_contract_v151_reference_in_active_doc_fails(self) -> None:
         readme = self.repo / "README.md"
         text = readme.read_text(encoding="utf-8")
-        self.assertIn("contract-v1.5.2", text)
-        readme.write_text(text.replace("contract-v1.5.2", "contract-v1.5.1", 1), encoding="utf-8")
+        self.assertIn("contract-v1.5.3", text)
+        readme.write_text(text.replace("contract-v1.5.3", "contract-v1.5.1", 1), encoding="utf-8")
         self.assert_failure_mentions(
             self.run_gate(),
             "stale baseline reference contract-v1.5.1",
-            "current docs-only tag is contract-v1.5.2",
+            "current docs-only tag is contract-v1.5.3",
         )
 
     def test_missing_stage_row_fails(self) -> None:
@@ -307,8 +318,8 @@ class CheckDocsBaselineTest(unittest.TestCase):
     def test_zfs_threshold_relaxation_is_rejected(self) -> None:
         perf = self.repo / "docs/performance-baseline.md"
         text = perf.read_text(encoding="utf-8")
-        self.assertIn("不得因 ZFS 放宽", text)
-        text = text.replace("不得因 ZFS 放宽", "ZFS 可放宽")
+        self.assertIn("不得因此放宽", text)
+        text = text.replace("不得因虚拟化、存储类型（包括 legacy ZFS）或其他环境偏差放宽", "虚拟化与 ZFS 可放宽")
         text = text.replace("不得因此放宽", "可放宽")
         text = text.replace("不因 ZFS 放宽", "可因 ZFS 放宽")
         perf.write_text(text, encoding="utf-8")
@@ -364,6 +375,165 @@ class CheckDocsBaselineTest(unittest.TestCase):
         self.assert_failure_mentions(
             self.run_gate(),
             "CI scale profile must not use stale 200,000-device scale",
+        )
+
+
+    def test_v153_vm_reference_environment_and_exact_budgets_present(self) -> None:
+        perf = (self.repo / "docs/performance-baseline.md").read_text(encoding="utf-8")
+        for needle in (
+            "contract-v1.5.3",
+            "VMware Workstation",
+            "16 个逻辑 x86_64 vCPU",
+            "16 GiB RAM",
+            "无 swap",
+            "ext4 单文件 VMware VMDK",
+            "≥ 20 GiB",
+            "i9-13900HX",
+            "15,961 MiB",
+            "94.9 GiB",
+            "0.627 ms",
+            "703.7 MiB/s",
+            "3.5 GiB RSS",
+            "3,758,096,384",
+            "5 CPU / 9.0 GiB",
+            "6 GiB（6,442,450,944 B）",
+            "7 GiB（7,516,192,768 B）",
+            "2.5 GiB",
+            "PR CI 轻量 smoke | 本地峰值 **≤ 0.5 GiB**",
+            "legacy `/data` 本地 ZFS",
+        ):
+            self.assertIn(needle, perf)
+        contract = (self.repo / "docs/CONTRACT-VERSION.md").read_text(encoding="utf-8")
+        for needle in (
+            "`contract-v1.5.3`（docs-only）",
+            "wire 契约基线 | `contract-v1.5.0`",
+            "2026-12-20",
+            "wuyuzaddd/ssh-ca-center#187",
+            "3,758,096,384",
+            "6,442,450,944",
+            "7,516,192,768",
+        ):
+            self.assertIn(needle, contract)
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_legacy_data_zfs_compatibility_accepted(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        perf.write_text(
+            perf.read_text(encoding="utf-8")
+            + "\n兼容说明：legacy `/data` 本地 ZFS 卷继续作为兼容环境被接受，不因 ZFS 放宽阈值。\n",
+            encoding="utf-8",
+        )
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_historical_v151_v152_changelog_refs_allowed(self) -> None:
+        contract = (self.repo / "docs/CONTRACT-VERSION.md").read_text(encoding="utf-8")
+        self.assertIn("### v1.5.2（docs-only）", contract)
+        self.assertIn("### v1.5.1（docs-only）", contract)
+        self.assertIn("contract-v1.5.2", contract)
+        self.assertIn("contract-v1.5.1", contract)
+        result = self.run_gate()
+        self.assertEqual(result.returncode, 0, msg=result.stdout + result.stderr)
+
+    def test_missing_or_wrong_vm_environment_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        base = perf.read_text(encoding="utf-8")
+        cases = [
+            ("VMware Workstation", "KVM", "VMware Workstation reference VM"),
+            ("16 GiB RAM", "32 GiB RAM", "16 GiB RAM"),
+            ("无 swap", "启用 swap", "no swap"),
+            ("0.627 ms", "9.999 ms", "IO probe 4 KiB fsync p50"),
+            ("15,961 MiB", "32 GiB", "actual VM RAM fact"),
+        ]
+        for old, new, expected in cases:
+            with self.subTest(old=old):
+                self.assertIn(old, base)
+                perf.write_text(base.replace(old, new), encoding="utf-8")
+                self.assert_failure_mentions(self.run_gate(), expected)
+        # Removing all ext4 wording must fail.
+        perf.write_text(base.replace("ext4", "xfs"), encoding="utf-8")
+        self.assert_failure_mentions(self.run_gate(), "ext4")
+
+    def test_wrong_or_missing_exact_budget_values_fail(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        base = perf.read_text(encoding="utf-8")
+        cases = [
+            ("3,758,096,384", "3,221,225,472", "3,758,096,384"),
+            ("6,442,450,944", "4,294,967,296", "6,442,450,944"),
+            ("7,516,192,768", "5,368,709,120", "7,516,192,768"),
+            ("3.5 GiB RSS", "3.0 GiB RSS", "forbidden stale old-environment/budget mandate"),
+            ("6 GiB（6,442,450,944 B）", "4 GiB（6,442,450,944 B）", "reference Postgres data+WAL <= 6 GiB"),
+            ("7 GiB（7,516,192,768 B）", "5 GiB（7,516,192,768 B）", "reference local total peak <= 7 GiB"),
+            ("PR CI 轻量 smoke | 本地峰值 **≤ 0.5 GiB**", "PR CI 轻量 smoke | 本地峰值 **≤ 1.0 GiB**", "PR smoke row missing"),
+            ("2.5 GiB", "3.0 GiB", "CI derived total <= 2.5 GiB"),
+        ]
+        for old, new, expected in cases:
+            with self.subTest(old=old):
+                self.assertIn(old, base)
+                perf.write_text(base.replace(old, new), encoding="utf-8")
+                self.assert_failure_mentions(self.run_gate(), expected)
+
+    def test_ci_and_smoke_storage_budget_mutations_fail(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        base = perf.read_text(encoding="utf-8")
+        ci_row = "| CI 规模 profile（50,000 设备中等负载） | Postgres 数据+WAL **≤ 2 GiB**；临时文件 **≤ 0.5 GiB**；派生合计峰值 **≤ 2.5 GiB** |"
+        self.assertIn(ci_row, base)
+        cases = [
+            (ci_row.replace("≤ 2 GiB", "≤ 4 GiB"), "CI Postgres <= 2 GiB"),
+            (ci_row.replace("≤ 0.5 GiB", "≤ 1.5 GiB"), "CI temp <= 0.5 GiB"),
+            (ci_row.replace("≤ 2.5 GiB", "≤ 3.0 GiB"), "CI derived total <= 2.5 GiB"),
+        ]
+        for mutated, expected in cases:
+            with self.subTest(expected=expected):
+                perf.write_text(base.replace(ci_row, mutated), encoding="utf-8")
+                self.assert_failure_mentions(self.run_gate(), expected)
+        smoke_row = "| PR CI 轻量 smoke | 本地峰值 **≤ 0.5 GiB** | 结束后清理临时 DB/密钥/日志 |"
+        self.assertIn(smoke_row, base)
+        perf.write_text(
+            base.replace(smoke_row, smoke_row.replace("≤ 0.5 GiB", "≤ 1.5 GiB")),
+            encoding="utf-8",
+        )
+        self.assert_failure_mentions(self.run_gate(), "PR smoke row missing")
+
+    def test_active_old_environment_and_budget_mandates_fail(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        base = perf.read_text(encoding="utf-8")
+        cases = [
+            ("\n当前本地验收环境为 12 vCPU / 8 GiB RAM / 无 swap。\n", "old 12 vCPU"),
+            ("\nPostgres RSS 预算为 3 GiB RSS。\n", "old 3 GiB Postgres RSS budget"),
+            ("\nPostgres 数据+WAL ≤ 4 GiB。\n", "old 4 GiB storage budget"),
+            ("\n本地总峰值 ≤ 5 GiB。\n", "old 5 GiB local peak budget"),
+            ("\n总内存预算 = 8.0 GiB。\n", "old 8 GiB total memory budget"),
+        ]
+        for added, expected in cases:
+            with self.subTest(expected=expected):
+                perf.write_text(base + added, encoding="utf-8")
+                self.assert_failure_mentions(
+                    self.run_gate(),
+                    "forbidden stale old-environment/budget mandate",
+                    expected,
+                )
+
+    def test_legacy_zfs_compatibility_rejection_fails(self) -> None:
+        perf = self.repo / "docs/performance-baseline.md"
+        base = perf.read_text(encoding="utf-8")
+        self.assertIn("兼容接受", base)
+        perf.write_text(base.replace("兼容接受", "拒绝兼容", 1), encoding="utf-8")
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "legacy /data ZFS row must remain accepted compatibility",
+        )
+
+    def test_wire_byte_mismatch_reports_sha256_baseline_failure(self) -> None:
+        path = self.repo / "api/openapi.yaml"
+        path.write_text(path.read_text(encoding="utf-8") + "\n# changed wire bytes\n", encoding="utf-8")
+        self.assert_failure_mentions(
+            self.run_gate(),
+            "wire baseline contract-v1.5.0",
+            "api/openapi.yaml changed",
+            "sha256",
+            "docs-only releases must not alter wire files",
         )
 
     def test_zero_to_deploy_guide_links_must_resolve(self) -> None:
