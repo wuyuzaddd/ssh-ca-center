@@ -6,7 +6,9 @@
 
 | 项目 | 值 |
 |---|---|
-| 契约 tag | `contract-v1.5.0` |
+| 契约 tag（文档发布） | `contract-v1.5.3`（docs-only） |
+| wire 契约基线 | `contract-v1.5.0`（OpenAPI/Schema/Go 模型无变化） |
+| 产品发布基线 | `v1.0.0`（wire `contract-v1.5.0`，含 S12 BreakGlass） |
 | OpenAPI `info.version` | `1.5.0` |
 | 审计事件 `SchemaVersion` | `1.0` |
 | 设备生命周期事件 `SchemaVersion` | `1.0` |
@@ -14,7 +16,13 @@
 | 冻结日期 | 2026-12-16 |
 | 路径版本 | `/v1` |
 
-冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag。
+> 本表是产品/wire/docs 版本基线的**唯一规范事实源**。`README.md`、`docs/README.md`、跨组件规范文档与 `specs/` 通过链接引用本表，避免重复维护版本号导致漂移；更新版本时只改本表并在变更摘要记录。
+
+**版本术语统一**：产品 `v1.0.0` 的发布基线是 wire `contract-v1.5.0` 并包含 S12 BreakGlass；`v1.1` 仅指 Emergency CA 等后续产品里程碑，**不是契约版本号**（“S12 可作为 v1.1”为废弃表述）。
+
+`contract-v1.5.3` 是 **docs-only** VMware Linux VM 参考环境与存储/RSS 预算修订 tag：与 `contract-v1.5.0` 相比，`api/openapi.yaml`、`schemas/*.schema.json`、`models/go/contracts.go` 与 `schemas/examples/` 字节完全相同，不新增端点/字段/枚举/错误码，不改变任何 wire 语义或既有样例/反例校验结果。下游沿用 `contract-v1.5.0` 生成的 DTO 即可，只需同步 pin/契约副本/golden 到 `contract-v1.5.3`（S13 T168 / wuyuzaddd/ssh-ca-center#188）。历史 docs-only 版本（`contract-v1.5.2` 分阶段性能基线与 `contract-v1.5.1`）的 wire 文件同样与 `contract-v1.5.0` 字节一致。
+
+冻结后，任何字段、枚举、必填性或语义变更都必须按 §3 的兼容规则升级版本并重新打 tag；docs-only 修订只能通过新的 docs-only tag 发布，不得夹带 wire 变更。
 
 ## 2. 事实源与校验
 
@@ -31,8 +39,13 @@
 ```bash
 python3 scripts/validate_contract.py
 python3 scripts/check_links.py
+python3 scripts/check_docs_baseline.py
+python3 scripts/test_check_docs_baseline.py
+python3 scripts/test_check_downstream_sync.py
 cd models/go && gofmt -l . && go vet ./... && go test ./...
 ```
+
+`check_docs_baseline.py` 校验本文件§1 规范版本表与跨组件规范文档的结构化关键内容（审计链、安全基线、性能分阶段阶梯/阶段报告规则、发布索引），并用内嵌的 `contract-v1.5.0` SHA-256 清单验证 wire 文件（`api/openapi.yaml`、`schemas/` 递归含 examples、`models/go/contracts.go`）字节一致、无增删改；`test_check_docs_baseline.py` 验证该门禁在 wire 文件被改动/增删或阶段/阈值/版本/环境规则缺失、错误时确实失败且纯文档改动通过。`check_downstream_sync.py` 校验下游契约副本/pin/golden；`test_check_downstream_sync.py` 回归验证版本表解析与 fail-closed 分支。
 
 CI 入口：`.github/workflows/contract-ci.yml`。
 
@@ -40,6 +53,7 @@ CI 入口：`.github/workflows/contract-ci.yml`。
 
 - **向后兼容（minor）**：新增可选字段、新增响应字段、新增枚举值（客户端必须能处理未知枚举并渲染为 `UNKNOWN`）、新增可选接口。升级 `contract-v1.x.y`。
 - **破坏性变更（major）**：删除或重命名字段、改变必填性/类型/含义、删除枚举值、改变认证或错误语义、改变设备 UUID 与证书边界。必须升 `/v2` 或新的 major 契约 tag。
+- **docs-only（patch 文档发布）**：仅文档澄清、索引、规范或校验脚本变更，wire 文件字节不变、无行为语义变化；可发布 `contract-v1.x.y` annotated tag，但必须在变更摘要明确标注 docs-only 并列出 wire 无差异证据（本仓库由 `check_docs_baseline.py` 的 SHA-256 清单强制）；tag 必须在 PR 合并后的合并提交上创建，不得指向未合并分支。`v1.0.0` 是产品发布基线，不是当前契约 tag。
 - **路径版本**：`/v1` 内不得删除或改义字段；`schema_version` / `SchemaVersion` / `schema_version` 独立于 tag，用于离线数据校验。
 - **审计字段命名**：HTTP 字段为 `snake_case`；`audit` 对象及审计事件保留规范 PascalCase/下划线拼写，这是唯一例外。
 - **不可变安全约束**：
@@ -109,14 +123,50 @@ diff -ru generated/ .generated/...
 
 ## 5. 下游接入步骤
 
-1. 从本契约仓库检出 `contract-v1.5.0` tag。
-2. 运行 `python3 scripts/validate_contract.py`，确认基线全绿。
-3. 按 §4 生成 Go/C# 类型，提交到下游仓库。
+1. 从本契约仓库检出 `contract-v1.5.3` tag（docs-only；wire 内容与 `contract-v1.5.0` 完全一致）。
+2. 运行 `python3 scripts/validate_contract.py`、`python3 scripts/check_links.py`、`python3 scripts/check_docs_baseline.py`、`python3 scripts/test_check_docs_baseline.py` 与 `python3 scripts/test_check_downstream_sync.py`（本地与 CI 相同），确认基线全绿。
+3. 按 §4 生成 Go/C# 类型，提交到下游仓库；docs-only 发布无需改变生成模型。
 4. 下游只依赖契约字段；不得自行增加未写入 `schemas/` 的 DTO 字段。
-5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁。
-6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。
+5. 下游 CI 固定同一生成器版本，并加入“重新生成无差异”门禁；S13 下游 pin、契约副本与 golden 同步到 `contract-v1.5.3` 由 T168（wuyuzaddd/ssh-ca-center#188）完成，并用 `scripts/check_downstream_sync.py` 校验。
+6. 契约升级时先合入本仓库并打 tag，再升级下游依赖；禁止下游先行改字段。docs-only tag 同样先合并后在合并提交上打 annotated tag，下游只同步版本 pin/副本，不得产生/手写新 DTO。
 
 ## 6. 变更摘要
+
+### v1.5.3（docs-only）
+
+- **无 wire 变化**：`api/openapi.yaml`（`info.version=1.5.0`）、`schemas/*.schema.json`、`models/go/contracts.go`、`schemas/examples/` 与 `contract-v1.5.0` 字节一致（`scripts/check_docs_baseline.py` 内嵌 `contract-v1.5.0` SHA-256 清单校验包含 examples/ 在内的全部 wire 文件）；既有合法/反例样例与 OpenAPI 校验结果不变；`AuditEvent.SchemaVersion` 保持 `1.0`；不新增端点/字段/枚举/错误码。
+- **授权来源**：用户于 2026-12-20 批准 T167 / wuyuzaddd/ssh-ca-center#187 的 docs-only 性能基线修订（wire 不变；下游同步 T168 / wuyuzaddd/ssh-ca-center#188）。
+- **参考环境改为 VMware Linux VM（旧 → 新）**：旧 `12 vCPU / 8 GiB RAM / 无 swap + 本地 ZFS /data` → 新单台 Linux x86_64 VM（VMware Workstation 已批准测试 VM `testVM`，VMware 25，**16 个逻辑 x86_64 vCPU / 16 GiB RAM / 无 swap**，本地 **ext4 单文件 VMware VMDK 可用空间 ≥20 GiB**，桥接/低延迟网络）；实测参考 VM 为 16 vCPU（i9-13900HX）/ 15,961 MiB RAM / swap 0 / 单文件 VMware Virtual S ext4 94.9 GiB 根盘（`/dev/sda1`，86–87 GiB 可用），记录 `prep/io-probe.txt`（4 KiB fsync p50 0.627 ms/p95 1.75 ms/max 2.853 ms；256 MiB fdatasync 703.7 MiB/s；4×64 MiB 834.4 MiB/s；8×64 MiB 1,033.3 MiB/s）。阶段报告必须记录 virtualization/storage 偏差与真实 VM/磁盘事实。
+- **组件预算（旧 → 新）**：Postgres RSS **3.0 GiB（3,221,225,472 B）→ 3.5 GiB（3,758,096,384 B）**；CPU 预算不变（Postgres 4 / CA 4 / mocks 1 / harness 2 CPU）；OS 与余量 **1 CPU / 1.5 GiB → 5 CPU / 9.0 GiB**；组件合计 **16 vCPU / 16 GiB**；CA 4 CPU/1.5 GiB、mock 1 CPU/0.5 GiB、harness 2 CPU/1.5 GiB 不变。
+- **存储预算（旧 → 新）**：staged `S0–S4` 与 legacy `full` profile：Postgres 数据+WAL **≤4 GiB → ≤6 GiB（6,442,450,944 B）**；临时文件保持 **≤1 GiB**；本地总峰值 **≤5 GiB → ≤7 GiB（7,516,192,768 B）**；结束余量保持 **≥2 GiB**。CI 规模 profile 保持 Postgres ≤2 GiB / 临时 ≤0.5 GiB（派生合计 ≤2.5 GiB）；PR smoke 本地峰值保持 ≤0.5 GiB。
+- **参考/本地存储路径规则**：VM 本地 ext4 根盘为当前参考存储，本地路径可配置（如 `/home/...`）；legacy `/data` 本地 ZFS 卷继续作为兼容环境被接受；禁止 `/var/tmp`、NAS/SMB 或网络文件系统承载 Postgres 数据/WAL/测试工作/证据；证据保存在本地并记录 SHA-256；阶段报告记录解析后的路径、文件系统类型、实际可用空间、IO 探测与 VM 偏差；不得因虚拟化或存储偏差（包括 legacy ZFS）放宽阈值。
+- **不变项**：S0、S1、S2、S3、S4 阶段梯子/设备规模/subject/target 下限、warmup/测量时长/轮次、混合负载显式算术、审计 batch 500/速率、统一硬断言（成功率 ≥99.9%、0 非预期 5xx、交互 p95≤250 ms/p99≤500 ms、审计 p95≤500 ms/p99≤1,000 ms、吞吐 ≥99% 目标、审计 0 丢失/重复/拒绝且导出链/签名验证通过、ETag/304 100% 正确、0 OOM/重启、清理）、耐久性（`synchronous_commit=on`、`full_page_writes=on`、`fsync=on`）、阶段报告/调整/复跑规则全部保持不变。
+- **校验与治理**：更新 `scripts/check_docs_baseline.py` 与 `scripts/test_check_docs_baseline.py` 覆盖 `contract-v1.5.3`、VMware VM 参考环境/实测事实、精确字节预算、CI/smoke 存储保留、legacy `/data` ZFS 兼容、历史 v1.5.1/v1.5.2 摘要允许，并拒绝缺/错 VM 环境或预算、活动旧 12C/8G/3 GiB RSS/4 GiB/5 GiB 要求、活动 stale `contract-v1.5.2` 引用与 wire SHA 不匹配；同步更新 `AGENTS.md`、`README.md`、`docs/README.md`、`docs/security-baseline.md`、`docs/security-checklist-evidence.md`、`docs/audit-chain-and-export.md`、`docs/architecture.md`、`docs/release-and-deployment.md`、`docs/zero-to-deploy.md`、`specs/000-project-overall.md`、`TODO.md`；wire SHA-256 清单仍固定 `contract-v1.5.0`。合并后在合并提交上创建 annotated tag `contract-v1.5.3`（不得在功能分支打 tag）。
+- **下游同步**：CA/Linux/Windows 仅需把 CI pin、契约 schema/example 副本与 golden 同步到 `contract-v1.5.3`（S13 T168 / wuyuzaddd/ssh-ca-center#188），无客户端 DTO 变化；实现侧按 `docs/performance-baseline.md` 新参考环境/预算补齐 harness 与阶段报告，并复跑 S2 验收。
+
+### v1.5.2（docs-only）
+
+- **无 wire 变化**：`api/openapi.yaml`（`info.version=1.5.0`）、`schemas/*.schema.json`、`models/go/contracts.go`、`schemas/examples/` 与 `contract-v1.5.0` 字节一致（`scripts/check_docs_baseline.py` 内嵌 `contract-v1.5.0` SHA-256 清单校验包含 examples/ 在内的全部 wire 文件）；既有合法/反例样例与 OpenAPI 校验结果不变；`AuditEvent.SchemaVersion` 保持 `1.0`；不新增端点/字段/枚举/错误码。
+- **授权来源**：用户于 2026-12-19 批准 T158 / wuyuzaddd/ssh-ca-center#178 的 docs-only 性能基线修订（wire 不变）。
+- **性能验收改为分阶段阶梯（S0–S4）**：`docs/performance-baseline.md` 定义 S0 5,000 设备（250 req/s、1,250 audit events/s、batch 500、warmup 30 s、measure 120 s、1 轮）→ S1 20,000 设备（500 req/s、2,500 events/s、30 s/120 s、1 轮）→ **S2 50,000 设备（当前验收目标；1,000 req/s、5,000 events/s、batch 500、60 s/300 s、3 轮均须通过）** → S3 100,000 设备（仅 S2 顺利通过且用户确认后；参数同 S2）→ S4 legacy full 200,000 设备（非阻断 stretch；参数同 S2）。明确混合负载算术（audit POST = audit_events_per_sec / batch_size；interactive = total HTTP − audit POST；六个非审计端点按相对权重 30:30:15:10:10:4 分配），并重定义 CI 规模 profile 为 50,000 设备/250 req/s/1,250 events/s/batch 500/30 s/120 s/1 轮（CI 存储预算 Postgres ≤2 GiB、temp ≤0.5 GiB），PR smoke 保持 1,000 设备/50 req/s/15 s。
+- **统一硬断言与原阈值不变**：各阶段沿用同一组硬断言（合法成功率 ≥99.9%、0 非预期 5xx、交互 p95≤250 ms/p99≤500 ms、审计 p95≤500 ms/p99≤1,000 ms、吞吐 ≥ 阶段目标 99%（S0 247.5 req/s/1,237.5 events/s；S1 495/2,475；S2–S4 990/4,950）、审计 0 丢失/重复/拒绝且导出链/签名验证通过、ETag/304 100% 正确并覆盖一次变更、§1.2 组件资源与本地存储预算（PG data+WAL ≤4 GiB/temp ≤1 GiB/总峰值 ≤5 GiB/余量 ≥2 GiB；CI 沿用其存储预算）、0 OOM/重启、清理通过）；warmup 丢弃与测量方法沿用。
+- **当前环境规则**：当前验收环境为 12 vCPU/8 GiB/no-swap + 本地 ZFS 卷 `/data`（用户确认无 ext4 SSD）；本地测试数据/证据写入 `/data/sshca-loadtest/{work,evidence}`，**不使用 NAS**，不得使用 `/var/tmp` 或 `/mnt/sshca-nas`；阶段报告记录存储类型/容量/可用空间/IO 探测作为环境偏差，不因 ZFS 放宽阈值；legacy ext4 参考仅为可选/未来、不阻断。
+- **阶段报告与调整规则（规范性）**：触发条件为同阶段 ≥2 个针对性修复轮次仍 FAIL、连续 3 次阶段运行所有仍失败关键指标改善 <5%（或无改善）、或确认环境硬约束且无合理优化空间；报告必须包含阶段/commit/contract tag/环境、逐指标目标 vs 实测绝对与相对差距、逐轮证据路径+SHA-256、已尝试修复及每轮效果、根因归因、具体调整建议（指标/规模、旧值→建议新值、数据依据、替代方案）与结论。实现方不得自行下调阈值；任何修改须用户批准新的 docs-only 契约修订并记录旧值/新值/原因。
+- **复跑与证据**：性能敏感变更至少重跑 CI 50,000 profile，发布/当前目标验收前运行 S2（3 轮均通过）；S3 需 S2 顺利通过且用户确认；S4 非阻断 stretch；阶段报告与证据归档到 `/data/sshca-loadtest/evidence`（不是 NAS）；未运行 S2/S3/S4 不得声称已通过对应阶段。
+- **校验与治理**：更新 `scripts/check_docs_baseline.py` 与 `scripts/test_check_docs_baseline.py` 覆盖 `contract-v1.5.2`、S0–S4 阶段表/阈值/混合负载算术、CI 50k profile、ZFS `/data` 无 NAS 环境规则、阶段报告/调整规则及禁止旧 `contract-v1.5.1`/200k 阻断/NAS 要求；wire SHA-256 清单仍固定 `contract-v1.5.0`；`README.md`、`docs/README.md`、`docs/security-baseline.md`、`docs/security-checklist-evidence.md`、`docs/audit-chain-and-export.md`、`docs/architecture.md`、`docs/release-and-deployment.md`、`docs/zero-to-deploy.md`、`specs/000-project-overall.md`、`AGENTS.md`、`TODO.md` 同步当前版本/基线引用。合并后在合并提交上创建 annotated tag `contract-v1.5.2`（不得在功能分支打 tag）。
+- **下游同步**：CA/Linux/Windows 仅需把 CI pin、契约 schema/example 副本与 golden 同步到 `contract-v1.5.2`（S13 T159 / wuyuzaddd/ssh-ca-center#179），无客户端 DTO 变化；实现侧按 `docs/performance-baseline.md` 的分阶段 profile 补齐 harness/阶段报告。
+
+### v1.5.1（docs-only）
+
+- **无 wire 变化**：`api/openapi.yaml`（`info.version=1.5.0`）、`schemas/*.schema.json`、`models/go/contracts.go`、`schemas/examples/` 与 `contract-v1.5.0` 字节一致（`scripts/check_docs_baseline.py` 内嵌 SHA-256 清单校验包含 examples/ 在内的全部 wire 文件）；既有合法/反例样例与 OpenAPI 校验结果不变；`AuditEvent.SchemaVersion` 保持 `1.0`。
+- **版本术语统一**：产品 v1.0.0 发布基线 = wire `contract-v1.5.0` 且包含 S12 BreakGlass；`v1.1` 仅指 Emergency CA 等后续产品里程碑，不是契约版本号；移除旧歧义表述。
+- **新增跨组件规范性文档**：
+  - `docs/audit-chain-and-export.md`：`Record_Hash` 预像（投影后事件移除自身 `Record_Hash`、设置 `Prev_Record_Hash`、RFC 8785 JCS canonicalize 后 SHA-256）、全零 genesis、purge anchor/head、projection 版本 1/2/3 行为、WORM JSONL header/event + manifest/sidecar 格式、批次成员完整性与 `rejected_event_ids` 重算合法性、离线 verifier 预期；明确 `Prev_Record_Hash`/`Record_Hash` 为 CA 服务端生成字段，客户端上传值不具权威性。
+  - `docs/performance-baseline.md`：固定 20 万设备数据规模、峰值 1,000 req/s 混合负载、5,000 audit events/s（batch ≤500）、bundle/KRL `If-None-Match`/304 行为；参考环境/资源预算（区分发布参考环境与本地/CI 12C/8G 存储预算、NAS 归档与每轮清理预算）、测量方法、warmup/持续时长、PR smoke/CI 规模/release 全量 profile 与可判定通过/失败阈值（零非预期 5xx、合法成功率、p95/p99、审计零丢失/零重复、304 正确性、资源预算与清理）。
+  - `docs/security-baseline.md`：mTLS 适用于已注册客户端接口；enroll 为 HTTPS + 一次性 enrollment token（OpenAPI `bearerFormat: opaque`、非 JWT；预置证书时可同时 mTLS）；admin/device/approver JWT token 最少 claims、过期与重放语义；`deviceToken` 固定 `role=cli`；adminToken 强制 mTLS；非浏览器客户端不引入 CSRF token；私钥不落盘、日志脱敏、fail-closed、内部 `/healthz`·`/readyz`·`/metrics` 边界与核对项。
+  - `docs/release-and-deployment.md`、`docs/README.md` 与顶层 `README.md`：跨组件文档索引/职责矩阵、参考部署拓扑、运维与 enrollment 引导路径、CI 门禁（Windows x64/arm64 + Linux；macOS deferred 不声称绿）与人工验收门禁（未执行明确记录）、发布/升级回滚/证据要求。
+- **校验与治理**：新增 `scripts/check_docs_baseline.py`（内嵌 `contract-v1.5.0` wire SHA-256 清单与结构化文档检查）及 `scripts/test_check_docs_baseline.py` 并纳入本地与 CI 校验；更新 `TODO.md`、`docs/architecture.md`/`docs/data-dictionary.md` 引用与 `docs/agents/review-checklist.md` 的性能敏感变更复跑基线要求；合并后在合并提交上创建 annotated tag `contract-v1.5.1`。
+- **下游同步**：CA/Linux/Windows 仅需把 CI pin、契约 schema/example 副本与 golden 同步到 `contract-v1.5.1`（S13 T149），无客户端 DTO 变化；实现侧按安全基线/审计链/性能基线补齐证据与压测。
 
 ### v1.5.0
 
@@ -131,7 +181,7 @@ diff -ru generated/ .generated/...
 - **AuditEvent 单激活事件**：`EventType` 新增 `BREAK_GLASS_ACTIVATION`，`Request_Origin` 新增 `BREAK_GLASS`，`SchemaVersion` 保持 `1.0`。新增可选/条件字段：`Break_Glass_Entitlement_ID`、`Cached_Certificate_Serial`、`Activation_Result`（`SUCCEEDED|FAILED`）、`Activation_Mode`（`OFFLINE`）、`Activation_Reason`、`Failure_Reason`、`Reauthenticated`、`Explicit_Confirmed`、`Reauth_Method`（`AuthMethod` 且非 `LOCAL_GRANT`）。激活事件条件必填 `Certificate_Purpose=BREAK_GLASS_CACHE`、`Request_Origin=BREAK_GLASS`、`Activation_Mode=OFFLINE`、`Break_Glass_Entitlement_ID`、`Cached_Certificate_Serial`、`PublicKey_Fingerprint_SHA256`、`Activation_Result`、`Activation_Reason`、`Reauthenticated`、`Explicit_Confirmed`；禁止 `Certificate_Serial`；所有 BreakGlass 专用字段与 `Request_Origin=BREAK_GLASS` 在非激活事件禁止。`SUCCEEDED` 要求布尔均为 true、`Reauth_Method` 非 `LOCAL_GRANT` 且无 `Failure_Reason`；`FAILED` 要求 `Failure_Reason`，且 `Reauthenticated=true` 时要求 `Reauth_Method`。`Failure_Reason` 仅 `FAILED` 允许。
 - **激活时间校验**：`RequestID` 为原缓存证书请求 ID；`EventTime` 为激活/失败发生时间（允许历史时间），`RecordedAt` 为本地写入时间，batch `sent_at` 为上报时间。CA 校验 `EventTime <= RecordedAt <= batch.sent_at`；违规按事件拒绝：202 receipt 中 `rejected[].code=VALIDATION_FAILED`，message 指明 `EventTime/RecordedAt/sent_at`。不要求逐事件签名，由 batch 设备签名覆盖；客户端不产生 approval/grant 审计。
 - **缓存证书语义与 status**：`IssuedCertificate` 新增可选 `break_glass_entitlement_id`（共享 `$defs/EntitlementId`：≤128，pattern），`certificate_purpose=BREAK_GLASS_CACHE` 时必填，`STANDARD`/缺省时禁止；不新增 cache 列表/续期端点/`replaces_request_id`。有效缓存请求受策略 `break_glass_allowed` 与 entitlement `ACTIVE`/Subject/Target/TTL/窗口约束；`required_approvals` 不阻塞缓存证书；证书 `ttl_seconds` 客户端/策略默认 `86400`、policy `break_glass_ttl_cap_seconds` 默认 `86400`（最大 604800），且 `not_after <= entitlement.not_after`。续期复用 `POST /v1/certificates`；entitlement 撤销把未过期缓存证书序列号加入 KRL，过期停止续期，设备撤销沿用 `clear_break_glass_cache`。
-- **Emergency CA 延后**：Emergency CA 不进入 v1.5/v1，无端点；仅作为 v1.1 可选后续（单独契约/tag）记录于 `TODO.md`。
+- **Emergency CA 延后**：Emergency CA 不进入 v1.5/v1，无端点；仅作为产品 v1.1 里程碑的可选后续（不是契约版本号；未来启用需单独契约/tag）记录于 `TODO.md`。
 - **下游同步**：CA 需实现 entitlement 持久化/幂等/状态推导、错误码、缓存证书签发/6h 续期/撤销 KRL 联动、激活事件 ingest 与时间校验；Windows/Linux 客户端需接入管理/查询 API、实现专用应急密钥缓存、6h 续期/24h 再认证、离线激活 UI 与审计补传，并停止产生 approval/grant 审计；各端重新生成 Go/C# 类型（Android 后置）。合并后打 annotated tag `contract-v1.5.0`。
 
 ### v1.4.0

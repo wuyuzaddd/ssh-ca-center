@@ -53,7 +53,7 @@ Adopt a human-approved, time-bounded `BreakGlassEntitlement`:
    are already bounded.
 2. **Permanent/global BreakGlass flag** — rejected. It removes the expiry and
    revocation pressure that bounds emergency exposure.
-3. **Emergency CA as the primary mechanism** — deferred. It is an optional v1.1
+3. **Emergency CA as the primary mechanism** — deferred. It is an optional product v1.1 milestone (not a contract version)
    follow-up requiring a separate contract/tag; v1/v1.5 provides no Emergency
    CA endpoints.
 

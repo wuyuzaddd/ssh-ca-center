@@ -190,7 +190,7 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 - 禁止端口转发、agent 转发、X11；可配置 `force-command`/`source-address`。
 - 在线时每 6 小时自动续期（复用 `POST /v1/certificates`，无独立续期端点、无 `replaces_request_id`）；每 24h 要求一次本地再认证；entitlement 撤销会把未过期缓存证书序列号加入 KRL，entitlement 过期停止续期（已有证书按 `not_after` 自然失效），设备撤销沿用 `clear_break_glass_cache`。
 - 离线激活必须本地再认证、填写 reason、显式确认，并产生单个高优先级 `BREAK_GLASS_ACTIVATION` 审计事件（`SUCCEEDED|FAILED`）；恢复联网后随审计批次补传。
-- Emergency CA 不进入 v1.5/v1，无端点；仅作为 v1.1 可选后续：仅在缓存过期/未覆盖目标时启用，离线私钥/HSM/智能卡 + Shamir k-of-n、双人物理授权、TTL ≤ 15 分钟，需单独契约/tag。
+- Emergency CA 不进入 v1.5/v1，无端点；仅作为产品 v1.1 里程碑（非契约版本号）的可选后续，未来启用需单独契约/tag：仅在缓存过期/未覆盖目标时启用，离线私钥/HSM/智能卡 + Shamir k-of-n、双人物理授权、TTL ≤ 15 分钟。
 
 ### 3.4 离线认证
 
@@ -203,6 +203,8 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 ## 4. 审计事件 `AuditEvent`
 
 落库/WORM/SIEM 的不可变记录。除 §3 全部字段外：
+
+哈希链 `Record_Hash` 预像、genesis、purge anchor/head、投影版本、WORM 导出格式、批成员完整性、`rejected_event_ids` 重算与离线验签预期以 [`audit-chain-and-export.md`](audit-chain-and-export.md) 为规范性说明；`Prev_Record_Hash`/`Record_Hash` 由 CA 服务端生成，客户端上传值不具权威性。
 
 `LOCAL_GRANT` 是 CA 生成的 auto-sign 审计值，表示零审批 LocalGrant 授权，不是人类认证；`APPROVAL_GRANTED` 的 `Approver_UUID`/`Approver_Device_UUID` 使用请求 Subject/Initiator，语义仍是“授权已成立”。
 
@@ -266,8 +268,8 @@ canonical payload 中的 `issued_at` / `expires_at` 必须是 UTC `time.RFC3339N
 | `Reauth_Method` | `AuthMethod` | 条件 | 不得为 `LOCAL_GRANT`；`SUCCEEDED` 必填；`FAILED && Reauthenticated=true` 必填；其他事件禁止 |
 | `Attestation_Verified` | boolean | 否 | 断言是否通过验证 |
 | `Attestation` | `Attestation` | 否 | 原始断言 |
-| `Prev_Record_Hash` | hex64 | 否 | 上一条记录哈希（哈希链） |
-| `Record_Hash` | hex64 | 否 | 本条记录哈希 |
+| `Prev_Record_Hash` | hex64 | 否 | CA 服务端生成的上一条记录哈希（哈希链前驱；客户端上传值不具权威性） |
+| `Record_Hash` | hex64 | 否 | CA 服务端生成的本条记录哈希（预像与导出/验签规则见 [`audit-chain-and-export.md`](audit-chain-and-export.md)；客户端上传值不具权威性） |
 
 LocalGrant 审计条件规则（JSON Schema `allOf` 已编码）：
 
@@ -597,7 +599,7 @@ ConnectionMode == DIRECT?
 
 ### 13.1 `DeviceEnrollmentRequest`
 
-`POST /v1/devices/enroll`，使用一次性 enrollment token，不需要已有的设备证书。
+`POST /v1/devices/enroll`，HTTPS + 一次性 enrollment token，不需要已有的设备证书；若部署预置客户端证书可同时要求 mTLS。这是已注册客户端接口 mTLS 规则的唯一首次注册例外，token 单次使用、过期/重放/绑定不匹配均拒绝（见 [`security-baseline.md`](security-baseline.md)）。
 
 | 字段 | 类型 | 必填 | 说明 |
 |---|---|---|---|
@@ -724,7 +726,7 @@ ConnectionMode == DIRECT?
 - 在线每 6h 自动续期（复用 `POST /v1/certificates`），但每 24h 要求一次再认证；CA 可随时按序列号吊销。
 - entitlement 撤销使其未过期缓存证书序列号进入 KRL；entitlement 过期停止续期（证书按 `not_after` 自然失效）；设备撤销沿用 `clear_break_glass_cache`。
 - 离线激活必须本地再认证 + reason + 显式确认，并产生单个 `BREAK_GLASS_ACTIVATION` 审计事件（成功/失败用 `Activation_Result` 区分）；恢复联网后补审计。
-- Emergency CA 不进入 v1.5/v1，无端点；仅作为 v1.1 可选后续（单独契约/tag），仅在缓存过期/未覆盖目标时启用：离线 HSM/智能卡、Shamir k-of-n、双人物理授权、TTL ≤ 15 分钟。
+- Emergency CA 不进入 v1.5/v1，无端点；仅作为产品 v1.1 里程碑（非契约版本号）的可选后续，未来启用需单独契约/tag，仅在缓存过期/未覆盖目标时启用：离线 HSM/智能卡、Shamir k-of-n、双人物理授权、TTL ≤ 15 分钟。
 
 ## 16. BreakGlass entitlement
 

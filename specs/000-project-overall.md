@@ -53,11 +53,11 @@
 32. As a developer, I want generated client types from the OpenAPI contract, so that CA, Windows, Linux and Android do not drift.
 33. As a developer, I want a single contract version and validation gate, so that schema changes are visible before implementation.
 34. As an Android user, I want a full SSH client with CA enrollment, approval and audit, so that mobile access follows the same policy.
-35. As an operator, I want load targets and observability for 200k devices and 1k requests/s peak, so that the open-source deployment can scale.
+35. As an operator, I want staged load targets S0–S4 with S2 (50k devices at 1k requests/s peak) as the current acceptance target and 200k as a non-blocking stretch, so that the open-source deployment can scale incrementally without an unrealistic blocking target.
 
 ## Implementation Decisions
 
-- **Contract-first**: OpenAPI + JSON Schema are the wire contract; Go/C#/Kotlin types are generated or synchronized. `contract-v1.0.0` is the current tag.
+- **Contract-first**: OpenAPI + JSON Schema are the wire contract; Go/C#/Kotlin types are generated or synchronized. 版本基线以 [`docs/CONTRACT-VERSION.md` §1](../docs/CONTRACT-VERSION.md#1-当前冻结版本) 的规范表为准。
 - **New CA service**: the `/v1` service is added to the existing CA repository; the legacy `/cert/requests` API is not restored. Signer and certificate-encoding code are reused.
 - **Trust root**: KMS/HSM holds the CA key. Development may use file/ssh-agent; production must use OpenBao Transit, GCP KMS or an HSM-backed Signer.
 - **State**: Postgres stores requests, approvals, devices, subjects, idempotency keys, audit outbox, CA keys, bundles, KRL versions and BreakGlass entitlements.
@@ -82,14 +82,14 @@
 - **Policy seam**: YAML vectors, OPA timeout/fail-closed, AttributeProvider group matching, single-device validation.
 - **TLS seam**: real client certificate handshake for enrollment and device revocation.
 - **Client E2E**: Windows/Linux GUI + headless against a compose CA, target sshd and mock IdP/KMS; direct, TransportHop and degraded App_Context paths.
-- **Load**: 200k devices, 1k certificate requests/s peak, 5k audit events/s; ETag/304 bundle traffic.
+- **Load**: staged acceptance ladder per [docs/performance-baseline.md](../docs/performance-baseline.md): S0 5k devices (250 req/s, 1,250 audit events/s) → S1 20k (500/2,500) → S2 50k current target (1,000 req/s peak, 5,000 audit events/s, 3 rounds) → S3 100k only after S2 passes smoothly and user confirms → S4 200k legacy full non-blocking stretch; ETag/304 bundle traffic throughout. Reference environment is a single VMware Workstation Linux x86_64 VM (16 vCPU, 16 GiB RAM, no swap, local ext4 single-file VMDK; configurable local path, legacy `/data` local ZFS compatibility) with budgets (Postgres 4 CPU/3.5 GiB RSS, staged storage Postgres data+WAL ≤6 GiB/temp ≤1 GiB/total peak ≤7 GiB) per `docs/performance-baseline.md` §1.2.
 
 ## Out of Scope
 
 - Android client in v1 (S14 after v1).
 - Server-push/WebSocket approval in v1 (polling only).
 - Full WebAuthn approval in v1 (device-signed approval + local biometrics; WebAuthn later).
-- Emergency CA in v1 (v1.1 optional).
+- Emergency CA in v1 (product v1.1 milestone optional, not a contract version).
 - Multi-tenant deployment in v1.
 - Session recording / command-level audit inside the target.
 - Host certificate issuance; host key trust remains separate.
