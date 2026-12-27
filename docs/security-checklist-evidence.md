@@ -2,7 +2,7 @@
 
 > 基线：[`security-baseline.md`](security-baseline.md)（contract-v1.5.3 docs-only；wire 仍为 contract-v1.5.0）。
 > 本文件记录 T152（https://github.com/wuyuzaddd/ssh-ca-center/issues/171）对 `SEC-01`–`SEC-12` 的验证证据与已知边界；不改变 normative 基线与任何 wire 字段/端点。
-> 证据采集分支：`wuyuzaddd/ssh-cert-authority` / `wuyuzaddd/ssh-ca-center` 的 `fix/t152-s13-security-evidence`；最终 commit/PR/CI 链接记录在 T152 issue 与 S13 交接记录中。日期：2026-12-16。
+> 证据采集分支：`wuyuzaddd/ssh-cert-authority` / `wuyuzaddd/ssh-ca-center` 的 `fix/t152-s13-security-evidence`；T152 修复分支已合并，历史 CI 运行与本文件的当前收尾状态见下文。日期：2026-12-16（S13 T156 收尾状态更新：2026-12-27）。
 
 ## 1. 结论与风险判定
 
@@ -14,6 +14,7 @@
   4. Postgres 连接/查询失败统一映射为 `503 SERVICE_UNAVAILABLE`（不泄漏驱动细节），并新增真实 HTTP 路由级 domain/trust/audit/break-glass 503 映射测试；存储层不再把 `context.Canceled`/`context.DeadlineExceeded` 伪装为存储不可用，路由显式映射为 408/504 稳定问题响应（存储中断仍 503 fail-closed）。清理了不再使用的 `truncate` helper。
   5. compose smoke 增加真实栈负例、`/metrics` 暴露面、signer 故障 `/readyz` fail-closed 与日志秘密/私钥扫描。
 - **设计边界（非缺陷）：** 非浏览器客户端不使用 cookie/CSRF token（[`security-baseline.md` §2](security-baseline.md#2-非浏览器客户端与-csrf)）；`/healthz`、`/readyz` 仅供内部运维探针，不在客户端 OpenAPI 中，compose 仅以 `127.0.0.1` 发布 CA 端口；当前**未实现 `/metrics`**（匿名请求返回 404）。生产部署仍须按 [`release-and-deployment.md`](release-and-deployment.md) 将运维面限制在内部网络/监听地址。
+- **S13 T156 收尾状态（2026-12-27）：** 安全 checklist 无未关闭高危/中危项；wire 文件（`api/openapi.yaml`、`schemas/`、`models/go/contracts.go`）与 `contract-v1.5.0` 字节一致且未变（docs-only `contract-v1.5.3`；产品 `v1.0.0`）；真实目标机 sshd 与真实 CA+客户端 BreakGlass 离线激活人工门禁未执行；macOS 继续 deferred/manual，Android S14 尚未开始；最终 T156 closeout 验证/CI/PR merge 跟踪在 S13 本地 handoff 与 https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
 
 ## 2. 可复现验证命令与执行记录
 
@@ -43,9 +44,9 @@ SSHCA_TEST_DATABASE_URL='postgres://test:test@127.0.0.1:55432/sshca?sslmode=disa
 SSHCA_CONTRACT_DIR=/workspace/sshCA-center scripts/compose-smoke.sh
 ```
 
-T152 本地执行结果（2026-12-16，基于 `integration/s13`：CA `db606b1`、contract `a3a249c`）：上述 CA `scripts/agent-test.sh`（精确使用上面的 `SSHCA_TEST_DATABASE_URL`）通过，含真实 Postgres `Integration` 0 skip；contract `scripts/agent-test.sh` 通过；Linux 客户端选定包命令通过。原始 T152 commit 的 compose smoke 曾真实栈通过（新增负例、停 `mock-openbao` `/readyz` 503/恢复、日志秘密与私钥扫描、临时目录清理）；本轮 review 修复后复跑 compose smoke 时，Docker 构建在解析 `docker/dockerfile:1` 前端阶段被外部镜像源 `docker.1ms.run` 返回 `429 Too Many Requests` 阻断（非仓库代码失败），CI `compose-smoke.yml` 仍是必需门禁并由 T156 记录最终结果。最终修复 commit 与 CI 结果由 T152/S13 交接记录在 issue 中。
+T152 本地执行结果（2026-12-16，基于 `integration/s13`：CA `db606b1`、contract `a3a249c`）：上述 CA `scripts/agent-test.sh`（精确使用上面的 `SSHCA_TEST_DATABASE_URL`）通过，含真实 Postgres `Integration` 0 skip；contract `scripts/agent-test.sh` 通过；Linux 客户端选定包命令通过。原始 T152 commit 的 compose smoke 曾真实栈通过（新增负例、停 `mock-openbao` `/readyz` 503/恢复、日志秘密与私钥扫描、临时目录清理）；本轮 review 修复后复跑 compose smoke 时，Docker 构建在解析 `docker/dockerfile:1` 前端阶段被外部镜像源 `docker.1ms.run` 返回 `429 Too Many Requests` 阻断（非仓库代码失败，保留为历史记录）。T152 修复分支后续合并后 CI 已验证通过（历史运行：CA compose smoke https://github.com/wuyuzaddd/ssh-cert-authority/actions/runs/49815531607、CA policy https://github.com/wuyuzaddd/ssh-cert-authority/actions/runs/49815531614、contract https://github.com/wuyuzaddd/ssh-ca-center/actions/runs/49814878434）；T156 最终收尾验证/CI/PR merge 跟踪在 S13 本地 handoff 与 https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
 
-CI 门禁与工作流链接（截至本文件更新时，T152 修复分支 CI 尚未运行，**不声称绿**；由 T156 在合并前记录最终 CI URL 与结果）：
+CI 门禁与工作流链接（T152 修复分支历史运行已通过；最终 T156 收尾验证/CI/merge 跟踪在 S13 handoff 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175；本文件不预先声称未记录的后续运行）：
 
 - CA `.github/workflows/policy-ci.yml`（https://github.com/wuyuzaddd/ssh-cert-authority/actions/workflows/policy-ci.yml）：gofmt/vet、policy vectors、Postgres 集成（显式 grep 拒绝 `--- SKIP` 且要求 `--- PASS`）、全量 `go test ./...`。
 - CA `.github/workflows/compose-smoke.yml`（https://github.com/wuyuzaddd/ssh-cert-authority/actions/workflows/compose-smoke.yml）：连续两次 `scripts/compose-smoke.sh`（含 T152 负例/暴露面/故障/日志扫描）。
@@ -189,18 +190,18 @@ CI 门禁与工作流链接（截至本文件更新时，T152 修复分支 CI �
   scripts/agent-test.sh ./internal/ephemeral ./internal/sshagent ./internal/securefile \
     ./internal/enroll ./internal/trust ./internal/localgrant ./internal/cli ./internal/daemon
   ```
-  CI 工作流：https://github.com/wuyuzaddd/ssh-ca-linux/actions/workflows/ci.yml（必需 job `build-test`，运行 `python3 scripts/check_contract_sync.py --contract-dir ../sshCA-center --bwssh-root ../bwssh`、`go test ./...`、真实 sshd agent/CertificateFile 非 skip 门禁、`go vet ./...`、gofmt、构建与 systemd 校验）。T152 分支 CI 尚未运行，不声称绿；最终结果由 T156 记录。
+  CI 工作流：https://github.com/wuyuzaddd/ssh-ca-linux/actions/workflows/ci.yml（必需 job `build-test`，运行 `python3 scripts/check_contract_sync.py --contract-dir ../sshCA-center --bwssh-root ../bwssh`、`go test ./...`、真实 sshd agent/CertificateFile 非 skip 门禁、`go vet ./...`、gofmt、构建与 systemd 校验）。T152 当时分支 CI 尚未运行（历史说明）；后续 Linux CI 已验证通过（历史运行示例：https://github.com/wuyuzaddd/ssh-ca-linux/actions/runs/50073247010，T155 `c367726`）；当前下游已同步 `contract-v1.5.3`（Linux `352f8e4`），最终 T156 closeout 验证/CI/PR merge 跟踪在 S13 handoff 与 https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
 - **Windows/Linux GUI（`wuyuzaddd/bwssh`）既有自动化证据**（`integration/s13` = `ec033da1ca2d7e0d1f515e1b4d0682b28d4330f9`）：`tests/BwSshAgent.Core.Tests/CaTlsTests.cs`、`CaClientTests.cs`、`DeviceIdentityStoreTests.cs`、`KeyManagementTests.cs`、`CredentialProviderTests.cs`、`BreakGlassTests.cs`、`AuditUploaderTests.cs` 等覆盖真实 mTLS、设备身份 DPAPI/OS 保护、token/私钥不写日志/UI、失败关闭。按仓库规则 T152 不在本地运行 dotnet，仅引用可复现 CI 命令与测试文件：
   - Windows CI 命令（workflow 在 `Windows (x64)` 与 `Windows (arm64)` native runner 上执行）：
     `dotnet test --project tests/BwSshAgent.Core.Tests -p:Platform=x64`（arm64 leg 对应 `-p:Platform=arm64`）
   - Linux CI 命令（`Linux (x64)` job，先 `python3 scripts/check_contract_sync.py --contract-dir sshCA-center`）：
     `dotnet test --project tests/BwSshAgent.Linux.Tests/BwSshAgent.Linux.Tests.csproj -c Release --no-build`
-  - 必需 job 与工作流链接：https://github.com/wuyuzaddd/bwssh/actions/workflows/ci.yml 的 `Windows (x64)`、`Windows (arm64)`、`Linux (x64)`。T152 分支尚未运行 CI，不声称绿；由 T156 记录最终 CI URL/结果。macOS job 仅在手动 `workflow_dispatch`（`run_macos=true`）时运行，明确 deferred/不声称绿。
+  - 必需 job 与工作流链接：https://github.com/wuyuzaddd/bwssh/actions/workflows/ci.yml 的 `Windows (x64)`、`Windows (arm64)`、`Linux (x64)`。T152 当时分支 CI 尚未运行（历史说明）；后续 bwssh CI 已验证通过 Windows x64/arm64 + Linux（历史运行示例：https://github.com/wuyuzaddd/bwssh/actions/runs/50073260179，T155 `d3c745f`；本地按规则不运行 dotnet）；当前下游已同步 `contract-v1.5.3`（bwssh `ca9a0e1`），最终 T156 closeout 验证/CI/PR merge 跟踪在 S13 handoff 与 https://github.com/wuyuzaddd/ssh-ca-center/issues/175。macOS job 仅在手动 `workflow_dispatch`（`run_macos=true`）时运行，明确 deferred/不声称绿。
 - **平台范围**：macOS 继续 deferred/manual，**不声称绿**；真实目标机 sshd 人工验收与真实 CA+客户端 BreakGlass 离线激活人工门禁保持独立记录（见 S13 handoff），T152 不以其替代 CI 证据。
 
 ## 5. 已知边界与未关闭项
 
 - 无高危/中危未关闭项；T152 发现的上述安全缺口已在修复分支显式修复并新增回归测试（token 角色/claims、approver 存储指纹空/损坏失败关闭、OPA/policy 审计原因脱敏、路由级存储 503 映射、取消/超时与存储中断区分、未使用 helper 清理）。
 - 生产 KMS/HSM/真实 IdP 集成不在 T152 范围：OpenBao/GCP KMS live 测试仍为 opt-in（需外部凭据，不纳入本地/PR 必过证据）；协议级 mock/httptest + compose mock 边界已覆盖 fail-closed；生产部署必须替换 mock 边界（`deploy/compose/README.md`、[`release-and-deployment.md`](release-and-deployment.md)）。
-- 新测试无直接静默 skip；Postgres 集成测试复用既有 `integrationStore` helper，仅在本地未设置 `SSHCA_TEST_DATABASE_URL` 时 skip，CI `policy-ci.yml` 显式拒绝 `--- SKIP` 且要求 `--- PASS`；T152 本地运行已设置该变量并全部通过。compose smoke 的临时目录、容器、volume 在成功/失败/中断均清理；本轮 compose 复跑受外部 Docker 镜像源 429 影响，由 CI `compose-smoke.yml` 最终验证；CI 尚未对 T152 修复分支运行，最终记录见 T156/T152 issue。
+- 新测试无直接静默 skip；Postgres 集成测试复用既有 `integrationStore` helper，仅在本地未设置 `SSHCA_TEST_DATABASE_URL` 时 skip，CI `policy-ci.yml` 显式拒绝 `--- SKIP` 且要求 `--- PASS`；T152 本地运行已设置该变量并全部通过。compose smoke 的临时目录、容器、volume 在成功/失败/中断均清理；本轮 compose 复跑受外部 Docker 镜像源 429 影响（保留为历史记录），T152 修复分支后续合并 CI 已验证通过，最终 T156 收尾验证/CI/PR merge 跟踪于 S13 handoff 与 https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
 - 未改变 `api/openapi.yaml`、`schemas/`、`models/go/contracts.go`、错误码/字段/枚举/端点；未提交 secrets/私钥/DB dump/.env/.scratch。
