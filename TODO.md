@@ -38,7 +38,7 @@
   - S13 当前目标 **S2 50k 已通过**：T164 官方阶段性验收在 CA `c4d574ef35032c70848f4f704534f277854a0210` / `contract-v1.5.3` 上通过 S0 stage0-5k（30000/30000，250 req/s，1250 audit/s）、S1 stage1-20k（59999/59999，499.992 req/s，2500 audit/s）与 S2 stage2-50k 3/3 轮（299998/299998/299997 legal，0 failed/5xx，999.993/999.993/999.990 req/s，5000 audit/s，每轮 1.8M audit events accepted/exported 零 timeout/loss/duplicate/error，`export_verified=true`，chain 1,980,000；PG RSS ≤3,489,660,928 B <3,758,096,384 B，PG CPU 2.91/3.27/2.95 of 4 cores，storage PG 6,092,086,485–6,095,846,613 B <6,442,450,944 B，cleanup/ETag PASS）。
   - 证据：host compact `/data/sshca-loadtest/evidence/t164-official-stage0-5k-20261227T080211Z/`、`...stage1-20k-20261227T080211Z/`、`...stage2-50k-20261227T080211Z/`；S2 report SHA-256 `757a480d439adfbf0ded07d2ff2d436be9b9cf14ad615677a52b9bf3e52a80b0`；summary SHA-256 `68d5b6aa0f1fe642c690d7524430c20827e20db2c93ad04f75fbf239d2678b03`；完整 WORM 保留在 VM。
   - 固定基线/阶段报告规则/VMware VM 参考环境/预算/阈值见 [`docs/performance-baseline.md`](docs/performance-baseline.md)（contract-v1.5.3 docs-only），CA harness 由 S13 T154 交付。
-  - **未运行/后续**：S3 100k **未运行**，需要用户显式确认；S4 200k legacy **未运行**，为非阻断 stretch；不声称 S3/S4 容量或性能。历史 T154 smoke PASS、旧 200k CI-scale 失败、早先 T164 试验（包含 2026-12-27 pre-fix `2d3e70b` 的 T171 stale-plan timeout 与外部用户 htop 全局停顿）保留为历史失败记录；已由 T171（PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20）与 T172（PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21，并用 `plan_cache_mode=force_custom_plan` 修复 pending-link/idempotency stale plans）修复。
+  - **未运行/后续**：S3 100k **未运行**，需要用户显式确认；S4 200k legacy **未运行**，为非阻断 stretch；不声称 S3/S4 容量或性能。历史 T154 smoke PASS、旧 200k CI-scale 失败、早先 T164 试验（包含 2026-12-27 pre-fix `2d3e70b` 的 T171 stale-plan timeout 与外部用户 htop 全局停顿）保留为历史失败记录；T171（PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20）与 T172（PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21，并用 `plan_cache_mode=force_custom_plan` 修复 pending-link/idempotency stale plans）修复了 stale query-plan 缺陷；外部用户 htop/console 干扰属于独立环境事件，由安静 VM 官方重跑规避；T154/T157 历史阈值失败另列为历史。
 - [ ] 补 Postgres 故障切换、KMS 超时、bundle 刷新风暴测试（混沌测试补充，未随 S2 阶段验收完成）。
 
 ## 待确认/待设计
@@ -81,9 +81,9 @@
 ## S13 收尾状态（T156，2026-12-27）
 
 - **版本与基线**：产品 `v1.0.0`；wire 契约 `contract-v1.5.0` 冻结且字节未变；当前 docs-only tag `contract-v1.5.3`（代码/契约合并提交 `64c110d713f2c2c538900bc425860a11a4d6ea69`，annotated tag 在 `integration/s13` 的 T167 合并提交上创建）。
-- **最终集成与下游同步**：T156 文档前的最终 CA 集成为 `687b19d242444558b67c9102e59a3b13612ab423`（T164 文档 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/22 合并，包含 T171 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20 `bb887e0` 与 T172 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21 `c4d574e`）；下游已同步到 `contract-v1.5.3`（Linux `352f8e4`、bwssh `ca9a0e1`、CA T168 合并 `5d9528f` 更早完成）。
+- **最终集成与下游同步**：T156 文档前的最终 CA 集成为 `687b19d242444558b67c9102e59a3b13612ab423`（T164 文档 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/22 合并，包含 T171 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20 `bb887e0` 与 T172 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21 `c4d574e`）；下游已同步到 `contract-v1.5.3`（Linux `352f8e4`、bwssh `ca9a0e1`、CA T168 合并 `a91f970` 更早完成）。
 - **T164 官方 S2 验收**：2026-12-27 在安静 VMware VM（16 vCPU / 16 GiB / 无 swap / 本地 ext4）、CA `c4d574ef35032c70848f4f704534f277854a0210` / `contract-v1.5.3` 上 PASS（S0/S1/S2；S2 3/3 轮；详见上方负载测试项、证据目录与 SHA-256）。S3 100k 未运行（需用户显式确认）；S4 200k legacy 未运行且为非阻断 stretch；不声称 S3/S4 容量/性能。
 - **人工门禁（未执行）**：真实目标机 sshd 人工端到端验收未执行；真实 CA+mTLS Linux/Windows BreakGlass 离线激活人工验收未执行。两者保持独立记录，不以 CI 替代。
 - **平台与范围诚实性**：macOS 继续 deferred/manual，不声称 macOS CI 绿；Android S14 尚未开始；SIEM/WORM 连接器未实现。
 - **后续/延后事项**：Emergency CA 可选产品 v1.1 里程碑（不是契约版本号，无端点；若启用需单独契约/tag）；生产 KMS/HSM 自动换钥（auto key swap）operator follow-up；SIEM/WORM 连接器；WORM `PurgeFiles` 前缀顺序与生产 `VerifyChainHead` 调用方仍为延后工程项；Linux/Windows 客户端真实人工门禁；S3/S4 及混沌测试补充。
-- **T156 收尾记录**：最终 closeout 验证（本地 wrapper/Python/链接检查）与分支 CI/PR merge 记录跟踪在 S13 本地 handoff 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
+- **T156 收尾记录**：最终 closeout 验证（本地 wrapper/Python/链接检查）与分支 CI/PR merge 结果跟踪在 S13 本地 handoff 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175（最终结果在完成时记录）。

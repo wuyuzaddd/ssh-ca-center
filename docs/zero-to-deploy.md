@@ -749,7 +749,7 @@ docker compose -p "$PROJECT" -f compose.yaml exec -T ca sh -c \
 
 ## 10. 验收证据、已知缺口与未执行人工门禁
 
-- **S13 最终收尾状态（T156，2026-12-27）**：产品 `v1.0.0`；wire 契约 `contract-v1.5.0` 冻结且字节未变；docs-only tag `contract-v1.5.3` 位于 `integration/s13` 的 T167 合并提交 `64c110d713f2c2c538900bc425860a11a4d6ea69`。T156 文档前的最终 CA 集成为 `687b19d242444558b67c9102e59a3b13612ab423`（T164 文档 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/22 合并，含 T171 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20 `bb887e0` 与 T172 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21 `c4d574e`）；下游已同步到 `contract-v1.5.3`（Linux `352f8e4`、bwssh `ca9a0e1`、CA T168 合并 `5d9528f` 更早完成）。最终 T156 closeout 验证/CI/PR merge 记录跟踪在本地 `.scratch/s13-handoff.md` 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
+- **S13 最终收尾状态（T156，2026-12-27）**：产品 `v1.0.0`；wire 契约 `contract-v1.5.0` 冻结且字节未变；docs-only tag `contract-v1.5.3` 位于 `integration/s13` 的 T167 合并提交 `64c110d713f2c2c538900bc425860a11a4d6ea69`。T156 文档前的最终 CA 集成为 `687b19d242444558b67c9102e59a3b13612ab423`（T164 文档 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/22 合并，含 T171 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20 `bb887e0` 与 T172 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21 `c4d574e`）；下游已同步到 `contract-v1.5.3`（Linux `352f8e4`、bwssh `ca9a0e1`、CA T168 合并 `a91f970` 更早完成）。T156 closeout 验证/CI/PR merge 结果跟踪在本地 `.scratch/s13-handoff.md` 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175（最终结果在完成时记录）。
 - **自动化验证**：契约 `./scripts/agent-test.sh`（schema/OpenAPI/链接/
   文档基线/wire SHA-256/Go 模型/Python 正负测试）；CA `./scripts/agent-test.sh`、
   `scripts/compose-smoke.sh`、`scripts/compose-e2e.sh`、
@@ -766,12 +766,12 @@ docker compose -p "$PROJECT" -f compose.yaml exec -T ca sh -c \
   （含真实 sshd 用例）与 `.deb` 构建/校验通过；bwssh 按仓库规则本地不运行
   `dotnet`，由 CI 覆盖 Windows x64/arm64 + Linux；跨仓库
   `python3 scripts/check_downstream_sync.py --require-all` 通过；macOS CI
-  继续 deferred/manual，不声称绿。最终 closeout 分支验证/CI/PR merge 记录见
+  继续 deferred/manual，不声称绿。最终 closeout 分支验证/CI/PR merge 结果跟踪在
   `.scratch/s13-handoff.md` 与
-  https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
+  https://github.com/wuyuzaddd/ssh-ca-center/issues/175（最终结果在完成时记录）。
 - **契约同步**：下游 pin/副本/golden 与 CI 已同步到 `contract-v1.5.3`
   （wire `contract-v1.5.0` 未变），由 T168（wuyuzaddd/ssh-ca-center#188）
-  完成：CA 合并 `5d9528f`、Linux `352f8e4`、bwssh `ca9a0e1`；运行
+  完成：CA 合并 `a91f970`、Linux `352f8e4`、bwssh `ca9a0e1`；运行
   `python3 scripts/check_downstream_sync.py --require-all` 与下游仓库本地
   `scripts/check_contract_sync.py`、`check_contract_pin.py` 校验通过。
 - **性能基线（诚实记录）**：按 `contract-v1.5.3` 修订后的 VMware Linux VM
@@ -804,11 +804,11 @@ docker compose -p "$PROJECT" -f compose.yaml exec -T ca sh -c \
     CI-scale 旧基线失败保留为历史；历史失败记录中旧基线性能未达到
     （NOT met），早先 T164 试验及 2026-12-27 pre-fix `2d3e70b` 的失败
     （含 T171 stale-plan timeout 与外部用户 htop 全局停顿）也保留为历史，
-    且早期 S2 尚未完成验收；这些失败已由 T171（PR
+    且早期 S2 尚未完成验收；T171（PR
     https://github.com/wuyuzaddd/ssh-cert-authority/pull/20）与 T172（PR
     https://github.com/wuyuzaddd/ssh-cert-authority/pull/21，并用
     `plan_cache_mode=force_custom_plan` 修复 pending-link/idempotency stale
-    plans）修复，不代表当前状态。T151 的 `MarkIssued` 锁/查询与 signer 锁
+    plans）修复了 stale query-plan 缺陷；外部用户 htop/console 干扰属于独立环境事件，由安静 VM 官方重跑规避，T154/T157 历史阈值失败另列为历史，不代表当前状态。T151 的 `MarkIssued` 锁/查询与 signer 锁
     增加签发热路径开销，任何旧 report 不得作为 T151 后证据。
 - **生产 KMS/HSM**：生产 KMS/HSM 自动换钥（auto key swap）仍是 operator
   后续（follow-up，见 T151/TODO）；compose mock OpenBao/IdP 不是生产

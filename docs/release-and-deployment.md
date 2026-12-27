@@ -43,7 +43,7 @@
 1. 在契约分支通过 `scripts/agent-test.sh`（`validate_contract.py`、`check_links.py`、`check_docs_baseline.py`、`test_check_docs_baseline.py`、脚本语法、Go `gofmt`/`vet`/`test`）。
 2. 确认冻结 wire 文件（`api/openapi.yaml`、`schemas/*.schema.json` 及 `schemas/examples/`、`models/go/contracts.go`）相对 `contract-v1.5.0` 字节一致（`check_docs_baseline.py` 内嵌 `contract-v1.5.0` SHA-256 清单会拒绝任何改动/增删）；`validate_contract.py` 的样例/反例/OpenAPI 校验结果不变。
 3. 合并后（PR merge 完成）在合并提交上创建 annotated tag **`contract-v1.5.3`**（docs-only），记录 commit SHA；**不得在功能分支/未合并提交上创建或移动该 tag**。已创建于 `integration/s13` 的 T167 合并提交 `64c110d713f2c2c538900bc425860a11a4d6ea69`。下游 pin/契约副本/golden 已由 S13 T168（wuyuzaddd/ssh-ca-center#188）同步完成。
-4. 下游仓库 CI pin 与契约副本已同步到 `contract-v1.5.3`（CA T168 合并 `5d9528f`、Linux `352f8e4`、bwssh `ca9a0e1`），并通过 `scripts/check_downstream_sync.py`；客户端 DTO 无变化，不得因 docs-only 版本引入字段变化。
+4. 下游仓库 CI pin 与契约副本已同步到 `contract-v1.5.3`（CA T168 合并 `a91f970`、Linux `352f8e4`、bwssh `ca9a0e1`），并通过 `scripts/check_downstream_sync.py`；客户端 DTO 无变化，不得因 docs-only 版本引入字段变化。
 
 ### 4.2 部署、升级与回滚
 
@@ -66,9 +66,9 @@
 ### 4.4 S13 最终收尾状态（T156，2026-12-27）
 
 - **版本与 wire**：产品 `v1.0.0`；wire 契约 `contract-v1.5.0` 冻结且字节未变；docs-only tag `contract-v1.5.3` 位于 `integration/s13` 的 T167 合并提交 `64c110d713f2c2c538900bc425860a11a4d6ea69`。
-- **最终集成与同步**：T156 文档前最终 CA 集成 `687b19d242444558b67c9102e59a3b13612ab423`（T164 文档 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/22 合并，含 T171 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20 `bb887e0` 与 T172 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21 `c4d574e`）；下游已同步 `contract-v1.5.3`（Linux `352f8e4`、bwssh `ca9a0e1`、CA T168 合并 `5d9528f` 更早完成）。
+- **最终集成与同步**：T156 文档前最终 CA 集成 `687b19d242444558b67c9102e59a3b13612ab423`（T164 文档 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/22 合并，含 T171 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20 `bb887e0` 与 T172 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21 `c4d574e`）；下游已同步 `contract-v1.5.3`（Linux `352f8e4`、bwssh `ca9a0e1`、CA T168 合并 `a91f970` 更早完成）。
 - **T164 官方 S2 验收（PASS，2026-12-27）**：安静 VMware VM（16 vCPU / 16 GiB / 无 swap / 本地 ext4）、CA `c4d574ef35032c70848f4f704534f277854a0210` / `contract-v1.5.3`；S0 stage0-5k、S1 stage1-20k、S2 stage2-50k 3/3 轮全部 PASS（S2 每轮 1.8M audit events 零 timeout/loss/duplicate/error、`export_verified=true`、chain 1,980,000，PG RSS/CPU/storage 均在预算内，cleanup/ETag PASS）。host compact 证据 `/data/sshca-loadtest/evidence/t164-official-stage0-5k-20261227T080211Z/`、`...stage1-20k-20261227T080211Z/`、`...stage2-50k-20261227T080211Z/`；S2 report SHA-256 `757a480d439adfbf0ded07d2ff2d436be9b9cf14ad615677a52b9bf3e52a80b0`，summary SHA-256 `68d5b6aa0f1fe642c690d7524430c20827e20db2c93ad04f75fbf239d2678b03`；完整 WORM 保留在 VM。早先 pre-fix `2d3e70b` 失败保留为历史记录，由 T171/T172 修复。
 - **未运行与边界**：S3 100k 未运行，需用户显式确认；S4 200k legacy 未运行，为非阻断 stretch；不声称 S3/S4 容量/性能。
 - **人工门禁（未执行）**：真实目标机 sshd 人工端到端验收未执行；真实 CA + 客户端 BreakGlass 离线激活（含 Linux/Windows mTLS）人工验收未执行。
 - **平台与后续**：macOS 继续 deferred/manual，不声称 macOS CI 绿；Android S14 尚未开始；生产 KMS/HSM 自动换钥（auto key swap）为 operator follow-up；SIEM/WORM 连接器未实现，WORM `PurgeFiles` 前缀顺序与生产 `VerifyChainHead` 调用方为延后工程项；Emergency CA 为可选产品 v1.1 里程碑（不是契约版本号、无端点）。
-- **T156 收尾记录**：最终 closeout 验证（本地 wrapper/Python/链接检查）与分支 CI/PR merge 记录跟踪在 S13 本地 handoff 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
+- **T156 收尾记录**：最终 closeout 验证（本地 wrapper/Python/链接检查）与分支 CI/PR merge 结果跟踪在 S13 本地 handoff 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175（最终结果在完成时记录）。
