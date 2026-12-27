@@ -749,8 +749,9 @@ docker compose -p "$PROJECT" -f compose.yaml exec -T ca sh -c \
 
 ## 10. 验收证据、已知缺口与未执行人工门禁
 
+- **S13 最终收尾状态（T156，2026-12-27）**：产品 `v1.0.0`；wire 契约 `contract-v1.5.0` 冻结且字节未变；docs-only tag `contract-v1.5.3` 位于 `integration/s13` 的 T167 合并提交 `64c110d713f2c2c538900bc425860a11a4d6ea69`。T156 文档前的最终 CA 集成为 `687b19d242444558b67c9102e59a3b13612ab423`（T164 文档 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/22 合并，含 T171 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/20 `bb887e0` 与 T172 PR https://github.com/wuyuzaddd/ssh-cert-authority/pull/21 `c4d574e`）；下游已同步到 `contract-v1.5.3`（Linux `352f8e4`、bwssh `ca9a0e1`、CA T168 合并 `5d9528f` 更早完成）。最终 T156 closeout 验证/CI/PR merge 记录跟踪在本地 `.scratch/s13-handoff.md` 与 issue https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
 - **自动化验证**：契约 `./scripts/agent-test.sh`（schema/OpenAPI/链接/
-  文档基线/wire SHA-256/Go 模型）；CA `./scripts/agent-test.sh`、
+  文档基线/wire SHA-256/Go 模型/Python 正负测试）；CA `./scripts/agent-test.sh`、
   `scripts/compose-smoke.sh`、`scripts/compose-e2e.sh`、
   `scripts/trust-lifecycle-e2e.sh`、`scripts/audit-export-e2e.sh`、
   `scripts/upgrade-rollback-smoke.sh`；Linux `./scripts/agent-test.sh`
@@ -759,24 +760,56 @@ docker compose -p "$PROJECT" -f compose.yaml exec -T ca sh -c \
   （安装包构建/静默安装卸载验证，确认 app 文件被移除且
   `%LOCALAPPDATA%\BwSshAgent` 数据保留）。macOS CI 保持
   deferred/manual，不声称绿。
-- **契约同步**：下游 pin/副本/golden 与 CI 同步到 `contract-v1.5.3`
-  （wire `contract-v1.5.0` 未变）由 T168（wuyuzaddd/ssh-ca-center#188）完成；
-  运行 `python3 scripts/check_downstream_sync.py` / 仓库本地
-  `scripts/check_contract_sync.py` 与 `check_contract_pin.py`。T168 完成前下游
-  仓库尚未同步到 `contract-v1.5.3`，不得声称已同步。
+- **T156 最终收尾验证（2026-12-27）**：契约 `./scripts/agent-test.sh`
+  与链接检查/`check_docs_baseline.py`/Python 正负测试通过；CA 全量测试与
+  Postgres 集成（含 T171/T172 回归）通过；Linux `scripts/agent-test.sh`
+  （含真实 sshd 用例）与 `.deb` 构建/校验通过；bwssh 按仓库规则本地不运行
+  `dotnet`，由 CI 覆盖 Windows x64/arm64 + Linux；跨仓库
+  `python3 scripts/check_downstream_sync.py --require-all` 通过；macOS CI
+  继续 deferred/manual，不声称绿。最终 closeout 分支验证/CI/PR merge 记录见
+  `.scratch/s13-handoff.md` 与
+  https://github.com/wuyuzaddd/ssh-ca-center/issues/175。
+- **契约同步**：下游 pin/副本/golden 与 CI 已同步到 `contract-v1.5.3`
+  （wire `contract-v1.5.0` 未变），由 T168（wuyuzaddd/ssh-ca-center#188）
+  完成：CA 合并 `5d9528f`、Linux `352f8e4`、bwssh `ca9a0e1`；运行
+  `python3 scripts/check_downstream_sync.py --require-all` 与下游仓库本地
+  `scripts/check_contract_sync.py`、`check_contract_pin.py` 校验通过。
 - **性能基线（诚实记录）**：按 `contract-v1.5.3` 修订后的 VMware Linux VM
   参考环境（16 vCPU/16 GiB/无 swap/本地 ext4 VMDK；Postgres ≤6 GiB/temp
   ≤1 GiB/总峰值 ≤7 GiB）与分阶段基线（S0 5k → S1 20k → **S2 50k 当前目标**
   → S3 100k 仅 S2 顺利通过且用户确认后 → S4 200k legacy 非阻断 stretch），
-  性能基线尚未达到（NOT met）；当前目标 S2（50,000 设备、1,000 req/s、
-  5,000 audit events/s、3 轮均通过）尚未完成验收；T164 VM 试验按旧存储/RSS
-  预算未通过且 R3 出现一次审计超时，均不等于新阶段基线通过；
-  历史 T154 smoke PASS，历史 20 万规模 CI-scale 未达旧阈值；本发布不声称
-  容量/性能通过，阶段报告待按 `docs/performance-baseline.md` §5 留存于解析
-  后的本地证据目录（例如 `/home/.../sshca-loadtest/evidence`，legacy
-  `/data/sshca-loadtest/evidence` 兼容；不使用 NAS；记录解析路径/文件系统
-  类型/可用空间/IO 探测偏差）。T151 的 `MarkIssued` 锁/查询与 signer 锁增加
-  签发热路径开销，任何旧 report 不得作为 T151 后证据。
+  **当前目标 S2 已通过**：
+  - T164 官方阶段性验收（2026-12-27，CA `c4d574ef35032c70848f4f704534f277854a0210` /
+    `contract-v1.5.3`，安静 VM 16 vCPU/16 GiB/无 swap/本地 ext4）：S0
+    stage0-5k PASS（30000/30000，250 req/s，1250 audit/s）；S1 stage1-20k
+    PASS（59999/59999，499.992 req/s，2500 audit/s）；S2 stage2-50k PASS
+    3/3 轮（299998/299998/299997 legal，0 failed/5xx，
+    999.993/999.993/999.990 req/s，5000 audit/s，每轮 1.8M audit events
+    accepted/exported 零 timeout/loss/duplicate/error，`export_verified=true`，
+    chain 1,980,000；PG RSS ≤3,489,660,928 B <3,758,096,384 B，PG CPU
+    2.91/3.27/2.95 of 4 cores，storage PG 6,092,086,485–6,095,846,613 B
+    <6,442,450,944 B，cleanup/ETag PASS）。
+  - 证据：host compact
+    `/data/sshca-loadtest/evidence/t164-official-stage0-5k-20261227T080211Z/`、
+    `/data/sshca-loadtest/evidence/t164-official-stage1-20k-20261227T080211Z/`、
+    `/data/sshca-loadtest/evidence/t164-official-stage2-50k-20261227T080211Z/`；
+    S2 report SHA-256
+    `757a480d439adfbf0ded07d2ff2d436be9b9cf14ad615677a52b9bf3e52a80b0`；
+    summary SHA-256
+    `68d5b6aa0f1fe642c690d7524430c20827e20db2c93ad04f75fbf239d2678b03`；
+    完整 WORM 保留在 VM。
+  - S3 100k **未运行**，需要用户显式确认；S4 200k legacy **未运行**，
+    为非阻断 stretch；**不声称 S3/S4 容量/性能**。
+  - 历史记录（非当前状态）：历史 T154 smoke PASS、历史 20 万规模
+    CI-scale 旧基线失败保留为历史；历史失败记录中旧基线性能未达到
+    （NOT met），早先 T164 试验及 2026-12-27 pre-fix `2d3e70b` 的失败
+    （含 T171 stale-plan timeout 与外部用户 htop 全局停顿）也保留为历史，
+    且早期 S2 尚未完成验收；这些失败已由 T171（PR
+    https://github.com/wuyuzaddd/ssh-cert-authority/pull/20）与 T172（PR
+    https://github.com/wuyuzaddd/ssh-cert-authority/pull/21，并用
+    `plan_cache_mode=force_custom_plan` 修复 pending-link/idempotency stale
+    plans）修复，不代表当前状态。T151 的 `MarkIssued` 锁/查询与 signer 锁
+    增加签发热路径开销，任何旧 report 不得作为 T151 后证据。
 - **生产 KMS/HSM**：生产 KMS/HSM 自动换钥（auto key swap）仍是 operator
   后续（follow-up，见 T151/TODO）；compose mock OpenBao/IdP 不是生产
   边界。T151 只演练 trust metadata 生命周期与 mock 双 key 切换。
@@ -785,9 +818,13 @@ docker compose -p "$PROJECT" -f compose.yaml exec -T ca sh -c \
   - 真实 CA + 客户端 BreakGlass 离线激活人工验收：未执行。
   两者必须在 S13 handoff/发布记录中保留“未执行”状态，完成后才记录
   日期/操作者/commit/tag/环境/证据路径与偏差。
-- **T155 本地验证记录**：本指南的链接检查、契约仓库范围检查、
-  CA compose/升级回滚 smoke、Linux 打包/systemd CI（本地未跑真实
-  sshd 时可复用既有 CI 证据，推送后由 GitHub Actions 运行）、bwssh
-  Windows/Linux CI（推送后运行）见各仓库 commit 消息与
-  `.scratch/` 交接记录。发布整体是否可交付以 T156 最终验收和两轴
-  审查结论为准，本阶段不提前声称全绿。
+- **平台与延后事项（诚实范围）**：macOS 继续 deferred/manual，不声称绿；
+  Android S14 尚未开始；Emergency CA 为可选产品 v1.1 里程碑（不是契约版本号，
+  不在 v1.5/v1 启用、不提供任何端点；若启用需单独契约/tag）；SIEM/WORM
+  连接器未实现；WORM `PurgeFiles` 前缀顺序与生产 `VerifyChainHead` 调用方
+  仍为延后工程项；T155 升级/回滚 smoke 验证隔离栈的 previous-schema
+  fixture 前向迁移与备份恢复，不验证任意旧二进制/schema 降级。
+- **T155 本地验证记录（历史）**：本指南的链接检查、契约仓库范围检查、
+  CA compose/升级回滚 smoke、Linux 打包/systemd CI、bwssh Windows/Linux CI
+  的当时记录见各仓库 commit 消息与 `.scratch/` 交接记录；当前最终状态以本节
+  S13 收尾状态与 T156 记录为准。
